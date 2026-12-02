@@ -407,17 +407,41 @@ def cmd_status(args) -> int:
     backup = target_asar.with_name(target_asar.name + BACKUP_SUFFIX)
     dictionary = load_dictionary()
     missing_file = state_dir() / "missing.jsonl"
+    localized = is_asar_localized(target_asar)
+    app_ver = read_asar_version(target_asar)
+    running = antigravity_running()
+    missing_lines = 0
+    if missing_file.exists():
+        missing_lines = sum(1 for _ in missing_file.open("r", encoding="utf-8", errors="ignore"))
+
+    if getattr(args, "json", False):
+        print(json.dumps(
+            {
+                "asar": str(target_asar),
+                "exe": str(exe) if exe else "",
+                "appVersion": app_ver,
+                "localized": bool(localized),
+                "backup": backup.exists(),
+                "dictEntries": len(dictionary),
+                "running": bool(running),
+                "missingFile": str(missing_file),
+                "missingLines": missing_lines,
+                "repo": GITHUB_REPO,
+            },
+            ensure_ascii=True,
+        ))
+        return 0
+
     print(f"安装 asar    : {target_asar}")
     print(f"可执行文件   : {exe}")
-    print(f"应用版本     : {read_asar_version(target_asar)}")
-    print(f"已汉化       : {'是' if is_asar_localized(target_asar) else '否（官方原版）'}")
+    print(f"应用版本     : {app_ver}")
+    print(f"已汉化       : {'是' if localized else '否（官方原版）'}")
     print(f"原始备份     : {'存在' if backup.exists() else '无'}")
     print(f"词典词条     : {len(dictionary)}")
     print(f"仓库链接     : {GITHUB_REPO}")
-    print(f"进程运行中   : {'是' if antigravity_running() else '否'}")
+    print(f"进程运行中   : {'是' if running else '否'}")
     if missing_file.exists():
-        n = sum(1 for _ in missing_file.open("r", encoding="utf-8", errors="ignore"))
-        print(f"漏翻收集     : {missing_file} ({n} 行)")
+        print(f"漏翻收集     : {missing_file} ({missing_lines} 行)")
     else:
         print(f"漏翻收集     : 尚未生成 ({missing_file})")
     return 0
@@ -468,6 +492,7 @@ def main(argv=None) -> int:
     p_restore.set_defaults(func=cmd_restore)
 
     p_status = sub.add_parser("status", parents=[common], help="查看汉化状态")
+    p_status.add_argument("--json", action="store_true", help="以 JSON 输出（供启动脚本解析）")
     p_status.set_defaults(func=cmd_status)
 
     p_build = sub.add_parser("build", parents=[common], help="只构建，不安装")

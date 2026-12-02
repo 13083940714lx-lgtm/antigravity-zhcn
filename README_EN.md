@@ -88,11 +88,25 @@ After localization, open **Settings (Ctrl+,) → General → 中文汉化与更�
 Antigravity's auto-updater **overwrites** `resources/app.asar`, so the UI goes back to English after every official
 update. That is expected behaviour, not a broken patch.
 
-**Three steps to recover**:
+**Easiest: bind it to a "proxy launcher" shortcut**
 
-1. Let the client finish updating and restart, then quit Antigravity completely
-2. Re-run the installer: `python install.py install --close` (or double-click `一键汉化.bat`)
-3. Start it again — Chinese is back, and **settings, projects and chat history are untouched**
+Windows users can merge "start with proxy" and "sync localization" into one shortcut — this repo ships a template at
+`tools/launcher/Start-Antigravity.ps1` (point `$ProjectDir` at your local checkout). A double-click does four things:
+
+1. Verifies the local proxy on `127.0.0.1:10808` (prompts if v2rayN is not running)
+2. Already running? → focuses the window and asks you to quit first (never disturbs the live session)
+3. Calls `install.py status --json`: **not localized / just after an official update → runs `install --close`
+   automatically**; already localized → skips and starts instantly
+4. Starts Antigravity with `HTTPS_PROXY` and `--proxy-server`
+
+Logs go to `%LOCALAPPDATA%\AntigravityProxyLauncher\launcher.log`; set `AGY_ZH_FORCE=1` before double-clicking to force
+a reinstall.
+
+**Manual recovery (pick one)**:
+
+1. `python install.py install --close` (or double-click `一键汉化.bat`)
+2. Hand the README "Option 1" agent prompt to your local AI agent
+3. Settings card → "check for updates" → "open release page" when a new version appears
 
 The installer protects you from version mismatch:
 

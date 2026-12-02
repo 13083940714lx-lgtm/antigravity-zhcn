@@ -80,11 +80,22 @@ python install.py restore   # 从备份还原官方英文原版
 
 Antigravity 的自动更新会**直接覆盖** `resources/app.asar`，所以每次官方升级后界面都会退回英文——这是预期行为，不是汉化坏了。
 
-**三步恢复**：
+**最省事的方式：用「代理启动器」双击启动，汉化自动跟上**
 
-1. 等客户端更新完并自动重启后，完全退出 Antigravity
-2. 重新运行安装器：`python install.py install --close`（或双击 `一键汉化.bat`）
-3. 启动后即为中文，**配置、项目、对话记录都不受影响**
+Windows 上可以做一个「代理启动 + 自动汉化」二合一快捷方式（本仓库 `tools/launcher/Start-Antigravity.ps1` 是模板，把 `$ProjectDir` 改成本机路径即可）。双击后它按顺序做四件事：
+
+1. 检查 `127.0.0.1:10808` 代理（没启动 v2rayN 会提示）
+2. 已在运行？→ 聚焦窗口并提示先退出（不打断当前会话）
+3. 调用 `install.py status --json` 判断汉化状态：**未汉化或官方刚升级 → 自动 `install --close` 重新打补丁**；已汉化 → 跳过，秒开
+4. 带 `HTTPS_PROXY` 与 `--proxy-server` 启动 Antigravity
+
+日志写在 `%LOCALAPPDATA%\AntigravityProxyLauncher\launcher.log`；想强制重装一次汉化，设环境变量 `AGY_ZH_FORCE=1` 再双击。
+
+**手动方式（三选一）**：
+
+1. `python install.py install --close`（或双击 `一键汉化.bat`）
+2. 把 README「方式一」的 Agent 提示词丢给本机 Agent
+3. 设置页卡片点「检查更新」→ 有新版本时「打开发布页下载」
 
 安装器已经针对「版本错配」做了保护：
 
