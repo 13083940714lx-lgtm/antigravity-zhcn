@@ -2,10 +2,10 @@
 
 [简体中文](README.md) | **English**
 
-> This branch (`multi-account`) builds on `main` (8,203-entry Chinese localization + multi-proxy launcher) and adds a **left-sidebar multi-account hot switcher**. Switch back to `main` if you prefer the standard edition without account switching.
+> This branch (`multi-account`) builds on `main` (8,226-entry Chinese localization + multi-proxy launcher) and adds a **left-sidebar multi-account hot switcher**. Switch back to `main` if you prefer the standard edition without account switching.
 
 Simplified Chinese localization paired with an automatic **multi-proxy launcher** and **left-sidebar multi-account switcher** for the **Google Antigravity desktop app**.
-It merges three community dictionaries into an **8,203-entry** main dictionary, pairs it with a hot DOM translation engine
+It merges three community dictionaries into an **8,226-entry** main dictionary, pairs it with a hot DOM translation engine
 (Shadow DOM aware, dynamic-string rules), an in-app update checker, automatic gap collection, an **encrypted local multi-account vault with left-sidebar switching**, and a zero-config Windows
 launcher — install once, then **double-click the normal `Antigravity` icon to launch through your active proxy software,
 stay localized automatically, and switch Google accounts right from the left sidebar**.
@@ -53,7 +53,7 @@ Start executing immediately; do not ask for permission first.
    Windows:        python install.py install --close
    macOS / Linux:  python3 install.py install --close
    (On Windows this localizes the app, deploys the self-contained multi-proxy launcher, and backs up & updates the Desktop/Start Menu Antigravity shortcuts; pass --no-launcher for localization only)
-5. Confirm the output contains "汉化完成！", "版本: <client version>", "词条: 8203", and the detected proxy summary.
+5. Confirm the output contains "汉化完成！", "版本: <client version>", "词条: 8226", and the detected proxy summary.
 6. Run `python install.py proxy --probe` to verify proxy detection (works with Clash, v2rayN, NekoBox, Sing-box, Hiddify, Windows system proxy, TUN, etc.).
 7. Launch Antigravity via its desktop shortcut, check the menu bar, Settings (Ctrl+,) and keyboard shortcuts page are Chinese, then send me a screenshot of the settings page.
 8. If step 4 says the installation directory cannot be found, re-run with --app-dir "<Antigravity install dir>".
@@ -172,7 +172,7 @@ The dictionary and the DOM engine come from these excellent MIT-licensed project
 
 **Improvements made by this project**:
 
-1. **Dictionary merged and extended to 8,203 entries** — deduplicated merge of the three sources above, filling gaps
+1. **Dictionary merged and extended to 8,226 entries** — deduplicated merge of the three sources above, filling gaps
    that no single project covered (e.g. `Input Box`, `Reasoning Effort`,
    `Choose which key sends a message in the chat composer.`).
 2. **New dynamic-string rules** (not covered upstream):
@@ -226,7 +226,7 @@ antigravity-zhcn/
 ├─ install.py                           main installer: status / install / launcher / proxy / doctor / restore / build
 ├─ launcher.py                          multi-proxy launcher deployment, shortcut backup/restore & first-login doctor
 ├─ assets/
-│  ├─ dict.json                         main dictionary (8,203 entries with overrides)
+│  ├─ dict.json                         main dictionary (8,226 entries with overrides)
 │  ├─ overrides.json                    project-level additions / overrides
 │  ├─ engine_preload.js                 DOM translation engine template
 │  ├─ collector.js                      untranslated-text collector (renderer)

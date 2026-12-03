@@ -873,6 +873,10 @@
         node.nodeValue = replaceTrimmed(original, trimmed, '。您可以随时在设置中进行调整。');
         return true;
       }
+      if (trimmed === 'says.' && /广告商影响|influence what/i.test(parentText)) {
+        node.nodeValue = replaceTrimmed(original, trimmed, '的回答。');
+        return true;
+      }
       if (trimmed === 'Many external websites (such as Google Search, GitHub, or Wikipedia) restrict iframe embedding via') {
         node.nodeValue = replaceTrimmed(original, trimmed, '许多外部网站（例如 Google 搜索、GitHub 或 Wikipedia）会通过');
         return true;

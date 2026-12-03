@@ -2,9 +2,9 @@
 
 **简体中文** | [English](README_EN.md)
 
-> 本分支（`multi-account`）在 `main` 分支（8203 条中文汉化 + Windows 多代理自动启动器）基础上，新增**左侧边栏多账号一键热切换**能力；如需不含多账号模块的标准版，请切回 `main` 分支。
+> 本分支（`multi-account`）在 `main` 分支（8226 条中文汉化 + Windows 多代理自动启动器）基础上，新增**左侧边栏多账号一键热切换**能力；如需不含多账号模块的标准版，请切回 `main` 分支。
 
-面向 **Google Antigravity 桌面版** 的简体中文汉化、多代理自动启动与**左侧边栏多账号切换**三合一工具：合并三份社区词库为 **8203 条**主词典，
+面向 **Google Antigravity 桌面版** 的简体中文汉化、多代理自动启动与**左侧边栏多账号切换**三合一工具：合并三份社区词库为 **8226 条**主词典，
 配合 DOM 热翻译引擎（含 Shadow DOM、动态文案规则）、设置页内更新检查、漏翻自动收集、**左侧边栏多账号保险箱与热切换**，以及 **Windows 多代理自动启动器**——
 一次安装后，**直接双击桌面 `Antigravity` 图标即可自动识别各类代理软件、保持中文汉化，并在左侧边栏随时切换不同 Google 账号**。
 
@@ -54,7 +54,7 @@
    Windows:        python install.py install --close
    macOS / Linux:  python3 install.py install --close
    （Windows 会自动完成汉化 + 部署自包含多代理启动器 + 备份并接管桌面/开始菜单 Antigravity 快捷方式；如仅需纯汉化可加 --no-launcher）
-5. 确认输出里有「汉化完成！」「版本: <客户端版本>」「词条: 8203」，以及 Windows 下的代理探测结果与快捷方式配置信息。
+5. 确认输出里有「汉化完成！」「版本: <客户端版本>」「词条: 8226」，以及 Windows 下的代理探测结果与快捷方式配置信息。
 6. 运行 `python install.py proxy --probe` 核实本机代理探测结果（兼容 Clash / v2rayN / NekoBox / Sing-box / Hiddify / 系统代理 / TUN）。
 7. 通过桌面 Antigravity 快捷方式启动客户端，检查菜单栏、设置页（Ctrl+,）、快捷键页是否中文，并把设置页截图给我。
 8. 第 4 步若提示找不到安装目录，用 --app-dir "<Antigravity 安装目录>" 再执行一次。
@@ -175,7 +175,7 @@ python install.py install --block-auto-update
 
 在上述基础上，**本项目做的优化**：
 
-1. **词库合并扩到 8203 条**：三份词库去重合并，补齐单一项目缺失的条目（如 `Input Box`、`Reasoning Effort`、
+1. **词库合并扩到 8226 条**：三份词库去重合并，补齐单一项目缺失的条目（如 `Input Box`、`Reasoning Effort`、
    `Choose which key sends a message in the chat composer.` 等上游漏翻项）。
 2. **新增动态文案规则**（上游未覆盖）：
    - `Version 2.34.0` → `版本 2.34.0`
@@ -225,7 +225,7 @@ antigravity-zhcn/
 ├─ install.py                           主安装器：status / install / launcher / proxy / doctor / restore / build
 ├─ launcher.py                          多代理启动器部署、快捷方式备份/接管/还原、首次登录全链路诊断
 ├─ assets/
-│  ├─ dict.json                         主词典（合并 overrides 后共 8203 条）
+│  ├─ dict.json                         主词典（合并 overrides 后共 8226 条）
 │  ├─ overrides.json                    本项目增补 / 覆盖词条
 │  ├─ engine_preload.js                 DOM 翻译引擎模板
 │  ├─ collector.js                      漏翻收集器（渲染进程）

@@ -106,6 +106,23 @@ ENGINE_EXTRA = """
     const __agySeeMore = /^See\\s+([0-9]+)\\s+more$/i.exec(trimmed);
     if (__agySeeMore) return replaceTrimmed(str, trimmed, '查看另外 ' + __agySeeMore[1] + ' 个');
 
+    // ===== agy-zh 增强规则：短相对时间（7m ago / 2h ago / 3d ago） =====
+    const __agyShortAgo = /^([0-9]+)\\s*([smhdw])\\s+ago$/i.exec(trimmed);
+    if (__agyShortAgo) {
+      const __uMap = { s: '秒前', m: '分钟前', h: '小时前', d: '天前', w: '周前' };
+      return replaceTrimmed(str, trimmed, __agyShortAgo[1] + ' ' + __uMap[__agyShortAgo[2].toLowerCase()]);
+    }
+
+    // ===== agy-zh 增强规则：文件变更 / 步骤进度 / 标记已读 =====
+    const __agyFilesChanged = /^([0-9]+)\\s+files?\\s+changed$/i.exec(trimmed);
+    if (__agyFilesChanged) return replaceTrimmed(str, trimmed, __agyFilesChanged[1] + ' 个文件已更改');
+
+    const __agyStepFrac = /^([0-9]+)\\s*\\/\\s*([0-9]+)\\s+steps?$/i.exec(trimmed);
+    if (__agyStepFrac) return replaceTrimmed(str, trimmed, __agyStepFrac[1] + '/' + __agyStepFrac[2] + ' 步');
+
+    const __agyMarkedRead = /^Marked\\s+([0-9]+)\\s+conversations?\\s+as\\s+read$/i.exec(trimmed);
+    if (__agyMarkedRead) return replaceTrimmed(str, trimmed, '已将 ' + __agyMarkedRead[1] + ' 个对话标为已读');
+
     // ===== agy-zh 增强规则：模型提示「<描述>. Leaving on Nov 30.」 =====
     const __agyLeavingOn = /^([\\s\\S]+?)[.\\s]*Leaving on\\s+([A-Za-z]{3,9}\\.?\\s+[0-9]{1,2}(?:,?\\s*[0-9]{4})?)\\.?$/i.exec(trimmed);
     if (__agyLeavingOn) {
