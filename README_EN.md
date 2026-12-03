@@ -1,8 +1,6 @@
-# Antigravity Chinese Localization + Multi-Proxy Launcher + Sidebar Multi-Account Switcher (`multi-account`)
+# Antigravity Chinese Localization + Multi-Proxy Launcher + Sidebar Multi-Account Switcher (antigravity-zhcn)
 
 [简体中文](README.md) | **English**
-
-> This branch (`multi-account`) builds on `main` (8,226-entry Chinese localization + multi-proxy launcher) and adds a **left-sidebar multi-account hot switcher**. Switch back to `main` if you prefer the standard edition without account switching.
 
 Simplified Chinese localization paired with an automatic **multi-proxy launcher** and **left-sidebar multi-account switcher** for the **Google Antigravity desktop app**.
 It merges three community dictionaries into an **8,226-entry** main dictionary, pairs it with a hot DOM translation engine
@@ -95,7 +93,7 @@ After localization, open **Settings (Ctrl+,) → General → 中文汉化与更�
 
 ---
 
-## Left-Sidebar Multi-Account Switcher (`multi-account` branch)
+## Left-Sidebar Multi-Account Switcher
 
 Adds a native-style account switcher directly in the **left sidebar footer (right above the Settings button)**:
 

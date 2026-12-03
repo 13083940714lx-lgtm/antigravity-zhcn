@@ -59,37 +59,40 @@ def build_zip(out: Path, version: str) -> Path:
 
 def notes(version: str) -> str:
     count = dict_entry_count()
-    return f"""## Antigravity 中文汉化 + 多代理自动启动 v{version}
+    return f"""## Antigravity 中文汉化 + 多代理自动启动 + 左侧边栏多账号切换 v{version}
 
-适配 **Antigravity {version}（Windows x64 / macOS / Linux）**，词库 **{count} 条**，集「界面级 DOM 热翻译」与「多代理自动启动器」于一体：一次安装后，直接双击桌面 `Antigravity` 图标即可自动识别本机代理并保持中文汉化。
+适配 **Antigravity 2.37.x（Windows x64 / macOS / Linux）**，词库 **{count} 条**，集「界面级 DOM 热翻译」「左侧边栏多账号一键热切换」与「多代理自动启动器」于一体：一次安装后，直接双击桌面 `Antigravity` 图标即可自动识别本机代理、保持中文汉化，并在左侧边栏随时切换不同 Google 账号。
 
 ### 傻瓜式开箱即用（Windows，免装 Python）
 
 1. 下载下方 `agy-zh-installer-{version}.zip` 并解压
-2. **双击 `一键安装并启动.bat`**（仅此一步：无 Python 自动下载官方便携版 → 完成汉化 → 部署多代理启动器与桌面图标 → 3 秒自动启动 Antigravity）
+2. **双击 `一键安装并启动.bat`**（仅此一步：无 Python 自动下载官方便携版 → 完成汉化与多账号注入 → 部署多代理启动器与桌面图标 → 3 秒自动启动 Antigravity）
 3. **以后直接双击桌面 `Antigravity` 图标即可**（自动识别你的代理软件、官方更新后自动重新汉化，解压文件夹用完可删）
 
-> 如需手动改代理端口、排查首次登录或还原英文原版，双击 `工具箱-配置代理与还原.bat`；macOS / Linux / 命令行用户可运行 `python3 install.py install --close`。
+> 如需手动改代理端口、排查首次登录、重置验证缓存或还原英文原版，双击 `工具箱-配置代理与还原.bat`；macOS / Linux / 命令行用户可运行 `python3 install.py install --close`。
 
 ### 本版亮点
 
+- **全新：左侧边栏多账号一键热切换**：
+  - 在主界面**左侧边栏底部（「设置」按钮正上方）**直接提供多账号卡片，启动自动加密收录当前已登录账号，支持内联备注名（`✎`）、手动同步（`↻`）与二次确认移除
+  - 点 **`+ 添加 / 登录新账号`** 自动先保存当前号再切到原生 Google 登录页，新号登录后自动收录进列表
+  - 点击列表任意账号 **2~4 秒原地热切换**（先保存最新刷新后的 `refresh_token` → 停止 `language_server` → 交换系统凭据 `gemini:antigravity`、`credential-user-scope` 与协议记录 → 原地重启语言服务并重载窗口，不关 Electron、不丢代理、不重复弹协议页、保留全部本地对话与项目）
+  - 未登录或触发 Google `Verify` 验证页时，左下角自动显示兜底切换胶囊，一键切回其他正常账号
+  - 所有 OAuth 凭据均通过 Electron `safeStorage`（Windows DPAPI / macOS Keychain / Linux libsecret）加密保存在本地 `%APPDATA%\\Antigravity\\agy-zh\\accounts.vault.json`，绝不落盘明文、不经命令行传参、不发往渲染进程
 - **零依赖开箱即用（免装 Python）**：电脑未安装 Python 时自动拉取官方签名的便携版 Python 3.12（10.6 MB，国内镜像优先，不污染 PATH、不需管理员权限），根目录精简至 2 个直观入口，双击即全自动完成并启动
 - **多代理软件零配置兼容**：支持 Windows 系统代理 / PAC、`AGY_PROXY`/`HTTPS_PROXY` 环境变量、代理进程端口反查、主流端口协议握手嗅探（HTTP `CONNECT` + SOCKS5），以及 TUN 虚拟网卡自动识别；兼容 Clash Verge Rev、Mihomo、FlClash、v2rayN、Xray、NekoBox/NekoRay、Sing-box、Hiddify、Karing、v2rayA、Shadowsocks 等各类代理工具
 - **双击即走代理 + 自动保持汉化**：安装时将汉化运行期副本同步至 `%LOCALAPPDATA%\\AntigravityProxyLauncher\\runtime`（删掉下载解压包也照样可用），备份并接管桌面/开始菜单/任务栏的 `Antigravity.lnk`；每次双击自动检查官方更新与词典指纹，必要时静默重打补丁；客户端已在运行时原生唤起窗口不打扰
-- **刚下载新用户首次登录全链路护航**：
-  - 无需先登录，刚装完官方 Antigravity 即可直接运行 `一键安装并启动.bat`，装完自动拉起客户端进入正常 Google 登录流程
-  - 首次未登录且仅开启本地代理端口（未开系统代理/TUN）时，启动器自动提示并支持「临时开启系统代理协助系统浏览器打开 `accounts.google.com`（自动放行 `localhost` 回调，登录成功后下次启动自动无损恢复原设置）」
-  - 双大小写代理环境变量同步注入（`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` + 小写）与 `antigravity://` 深链零延迟快速通道，保障 OAuth 回调与 `language_server` 稳定换票
-  - 内置 6 项登录链路一键诊断（工具箱选项 2 / `python install.py doctor`）
-- **词库 {count} 条 + 适配 Antigravity {version}**：新增 Google 账号二次验证/地区资格拦截页中文词条（`Further action is required` / `Verify` 等）、词典指纹校验、工具箱新增「重置本地登录缓存（保留对话与项目）」以打破 Verify 验证死循环，支持一键无损还原官方英文原版与原始快捷方式
+- **刚下载新用户首次登录护航**：未开系统代理时一键临时开启并自动放行 `localhost` 回调（登录后自动还原），双大小写代理环境变量 + `antigravity://` 深链零延迟直通，内置 6 项登录诊断（`python install.py doctor`）与安全重置登录缓存（`python install.py reset-login`）
+- **词库扩充至 {count} 条**：补齐首次条款页、Google 二次验证/地区资格拦截页、AI Pro/Ultra 升级与配额提示、全局搜索占位词，以及短相对时间（`7m ago`/`2h ago`）、`N files changed`、`N/M steps` 等动态文案规则
 
 ### 常用命令
 
 ```bash
-python install.py install --close --launch  # 汉化 + 自动代理启动器一键安装并直接启动
+python install.py install --close --launch  # 汉化 + 多账号 + 自动代理启动器一键安装并直接启动
+python install.py accounts                  # 查看本地加密保险箱已保存账号摘要（不含凭据明文）
 python install.py doctor                    # 诊断首次登录与 Google / OAuth 代理全链路
 python install.py proxy --probe             # 查看当前自动探测到的代理软件与协议
-python install.py proxy --gui               # 打开代理配置窗口（或双击 配置代理.bat）
+python install.py proxy --gui               # 打开代理配置窗口（或双击 工具箱-配置代理与还原.bat）
 python install.py restore --close           # 一键还原官方英文原版与原始快捷方式
 ```
 
@@ -148,7 +151,8 @@ def main() -> int:
             f"https://api.github.com/repos/{SLUG}/releases",
             {
                 "tag_name": tag,
-                "name": f"v{args.version} · Antigravity 中文汉化与多代理自动启动",
+                "target_commitish": "main",
+                "name": f"v{args.version} · Antigravity 中文汉化 + 多代理自动启动 + 多账号切换",
                 "body": notes(args.version),
                 "draft": False,
                 "prerelease": False,
