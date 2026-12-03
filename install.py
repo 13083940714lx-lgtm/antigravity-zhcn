@@ -10,6 +10,7 @@ Antigravity 中文汉化 + 多代理自动启动安装器（Windows / macOS / Li
     python install.py proxy [--probe] [--set auto|direct|URL] [--gui]
     python install.py doctor [--json]
     python install.py reset-login [--close]
+    python install.py accounts [--json]
     python install.py build --out OUT.asar
     python install.py restore [--close] [--keep-launcher]
 
@@ -67,6 +68,8 @@ from patches_main import PRELOAD_MARKERS, apply_all_patches  # noqa: E402
 
 UNPACK_DIRS = ("node_modules/chrome-devtools-mcp",)
 MAIN_MODULE = "agy-zh-main.js"
+ACCOUNTS_MAIN_MODULE = "agy-accounts-main.js"
+ACCOUNTS_PRELOAD_FILE = "accounts_preload.js"
 FINGERPRINT_PREFIX = "// agy-zh-fingerprint: "
 FINGERPRINT_RE = re.compile(r"// agy-zh-fingerprint:\s*([0-9a-f]{8,32})")
 
@@ -130,7 +133,15 @@ def load_dictionary() -> dict[str, str]:
 def compute_patch_fingerprint() -> str:
     """计算词典与增强补丁内容短指纹，供启动器检测词库/补丁更新。"""
     h = hashlib.sha256()
-    for name in ("dict.json", "overrides.json", "engine_preload.js", "collector.js", MAIN_MODULE):
+    for name in (
+        "dict.json",
+        "overrides.json",
+        "engine_preload.js",
+        "collector.js",
+        ACCOUNTS_PRELOAD_FILE,
+        MAIN_MODULE,
+        ACCOUNTS_MAIN_MODULE,
+    ):
         p = ASSETS / name
         if p.is_file():
             h.update(name.encode("utf-8"))
@@ -175,31 +186,186 @@ def patch_collector(dist_dir: Path) -> None:
     collector = (ASSETS / "collector.js").read_text(encoding="utf-8")
     target = dist_dir / "preload.js"
     text = target.read_text(encoding="utf-8")
-    marker = "Antigravity 汉化 · 漏翻文案收集器"
+    marker = "/* ===== Antigravity 汉化 · 漏翻文案收集器"
     idx = text.find(marker)
+    if idx == -1:
+        idx = text.find("Antigravity 汉化 · 漏翻文案收集器")
     if idx != -1:
         text = text[:idx].rstrip()
     target.write_text(text + "\n\n" + collector, encoding="utf-8")
 
 
-def patch_main_module(dist_dir: Path) -> str:
-    """把 agy-zh-main.js 放进 dist/ 并在 main.js 顶部 require 它。"""
+def patch_accounts_preload(dist_dir: Path) -> None:
+    """在 dist/preload.js 末尾追加左侧边栏多账号切换 UI。"""
+    src_path = ASSETS / ACCOUNTS_PRELOAD_FILE
+    if not src_path.is_file():
+        return
+    ui_code = src_path.read_text(encoding="utf-8")
+    target = dist_dir / "preload.js"
+    text = target.read_text(encoding="utf-8")
+    marker = "/* ===== Antigravity 多账号切换 · 左侧边栏 UI"
+    idx = text.find(marker)
+    if idx != -1:
+        text = text[:idx].rstrip()
+    target.write_text(text + "\n\n" + ui_code, encoding="utf-8")
+
+
+def _find_matching_brace(text: str, open_idx: int) -> int:
+    """从 open_idx ('{') 出发查找匹配的 '}'，跳过字符串与注释。"""
+    n = len(text)
+    depth = 0
+    i = open_idx
+    in_str = ""
+    in_line_comment = False
+    in_block_comment = False
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+            i += 1
+            continue
+        if in_block_comment:
+            if ch == "*" and nxt == "/":
+                in_block_comment = False
+                i += 2
+            else:
+                i += 1
+            continue
+        if in_str:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == in_str:
+                in_str = ""
+            i += 1
+            continue
+        if ch == "/" and nxt == "/":
+            in_line_comment = True
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            in_block_comment = True
+            i += 2
+            continue
+        if ch in ("'", '"', "`"):
+            in_str = ch
+            i += 1
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def patch_main_accounts_host(dist_dir: Path) -> None:
+    """在 dist/main.js 挂接全局热重启桥 global.__agyAccountsHost（失败时自动回退整应用重启）。"""
+    main_path = dist_dir / "main.js"
+    text = main_path.read_text(encoding="utf-8")
+    if "AGY_ACCOUNTS_HOST_START" in text:
+        return
+    pat = re.compile(
+        r"([ \t]*)handle\s*=\s*await\s*\(0,\s*([A-Za-z_$][\w$]*)\.startAndMonitorLanguageServer\)\(\s*targetPort\s*,\s*csrf\s*,\s*\{"
+    )
+    m = pat.search(text)
+    if not m:
+        print("  ! 提示：未在 dist/main.js 匹配到 startAndMonitorLanguageServer，多账号切换将自动使用整应用重启模式")
+        return
+    indent = m.group(1)
+    ls_mod = m.group(2)
+    brace_open = m.end() - 1
+    brace_close = _find_matching_brace(text, brace_open)
+    if brace_close == -1:
+        print("  ! 提示：dist/main.js 选项块括号未闭合，跳过热重启桥注入")
+        return
+    tail = text[brace_close + 1 : brace_close + 10]
+    tail_m = re.match(r"\s*\)\s*;", tail)
+    if not tail_m:
+        print("  ! 提示：dist/main.js startAndMonitorLanguageServer 结尾结构变化，跳过热重启桥注入")
+        return
+    stmt_end = brace_close + 1 + tail_m.end()
+    opts_obj = text[brace_open : brace_close + 1]
+
+    # 在 onPortChanged 内支持切换账号时将本地 Hub 窗口重置至新端口首页
+    url_pat = re.compile(
+        r"([ \t]*)for\s*\(\s*const\s+win\s+of\s+windows\s*\)\s*\{([\s\S]*?)const\s+targetUrl\s*=\s*(\(0,\s*[A-Za-z_$][\w$]*\.buildLsRestartWindowUrl\)\(currentUrl,\s*newBaseUrl\));"
+    )
+    opts_patched, n_sub = url_pat.subn(
+        lambda um: (
+            f"{um.group(1)}const __agyGoHome = __agyForceHomeOnNextPort;\n"
+            f"{um.group(1)}__agyForceHomeOnNextPort = false;\n"
+            f"{um.group(1)}for (const win of windows) {{{um.group(2)}"
+            f"const targetUrl = __agyGoHome ? `${{newBaseUrl}}/` : {um.group(3)};"
+        ),
+        opts_obj,
+        count=1,
+    )
+    if n_sub == 0:
+        opts_patched = opts_obj
+
+    replacement = (
+        f"{indent}// --- AGY_ACCOUNTS_HOST_START ---\n"
+        f"{indent}let __agyForceHomeOnNextPort = false;\n"
+        f"{indent}const __agyLsOpts = {opts_patched};\n"
+        f"{indent}global.__agyAccountsHost = {{\n"
+        f"{indent}    getStorageManager: () => storageManager,\n"
+        f"{indent}    restartLanguageServer: async (beforeStartFn, opts) => {{\n"
+        f"{indent}        await (0, {ls_mod}.killLanguageServer)();\n"
+        f"{indent}        let hookErr = null;\n"
+        f"{indent}        try {{\n"
+        f"{indent}            if (typeof beforeStartFn === 'function') {{\n"
+        f"{indent}                await beforeStartFn();\n"
+        f"{indent}            }}\n"
+        f"{indent}        }} catch (e) {{\n"
+        f"{indent}            hookErr = e;\n"
+        f"{indent}        }}\n"
+        f"{indent}        if (!hookErr && opts && opts.resetToHome) {{\n"
+        f"{indent}            __agyForceHomeOnNextPort = true;\n"
+        f"{indent}        }}\n"
+        f"{indent}        handle = await (0, {ls_mod}.startAndMonitorLanguageServer)(targetPort, csrf, __agyLsOpts);\n"
+        f"{indent}        if (hookErr) {{\n"
+        f"{indent}            throw hookErr;\n"
+        f"{indent}        }}\n"
+        f"{indent}        return handle.port;\n"
+        f"{indent}    }},\n"
+        f"{indent}}};\n"
+        f"{indent}handle = await (0, {ls_mod}.startAndMonitorLanguageServer)(targetPort, csrf, __agyLsOpts);\n"
+        f"{indent}// --- AGY_ACCOUNTS_HOST_END ---"
+    )
+    main_path.write_text(text[: m.start()] + replacement + text[stmt_end:], encoding="utf-8")
+
+
+def patch_main_module(dist_dir: Path) -> list[str]:
+    """把 agy-zh-main.js 与 agy-accounts-main.js 放进 dist/ 并在 main.js 顶部 require。"""
+    added: list[str] = []
     module_src = (ASSETS / MAIN_MODULE).read_text(encoding="utf-8")
     (dist_dir / MAIN_MODULE).write_text(module_src, encoding="utf-8")
+    added.append(MAIN_MODULE)
+
+    acct_src = ASSETS / ACCOUNTS_MAIN_MODULE
+    if acct_src.is_file():
+        (dist_dir / ACCOUNTS_MAIN_MODULE).write_text(acct_src.read_text(encoding="utf-8"), encoding="utf-8")
+        added.append(ACCOUNTS_MAIN_MODULE)
 
     main_path = dist_dir / "main.js"
     text = main_path.read_text(encoding="utf-8")
     marker = "require('./agy-zh-main.js')"
-    if marker in text:
-        return MAIN_MODULE
-    anchor = "'use strict';\n"
-    if anchor not in text:
-        anchor = '"use strict";\n'
-    if anchor not in text:
-        raise SystemExit("main.js 结构变化：找不到 'use strict' 锚点")
-    inject = anchor + marker + ";\n"
-    main_path.write_text(text.replace(anchor, inject, 1), encoding="utf-8")
-    return MAIN_MODULE
+    if marker not in text:
+        anchor = "'use strict';\n"
+        if anchor not in text:
+            anchor = '"use strict";\n'
+        if anchor not in text:
+            raise SystemExit("main.js 结构变化：找不到 'use strict' 锚点")
+        inject = anchor + marker + ";\n"
+        main_path.write_text(text.replace(anchor, inject, 1), encoding="utf-8")
+
+    patch_main_accounts_host(dist_dir)
+    return added
 
 
 def retarget_upstream_links(dist_dir: Path) -> list[str]:
@@ -253,11 +419,12 @@ def patch_all(
     )
     dist_dir = extracted_dir / "dist"
     patch_collector(dist_dir)
+    patch_accounts_preload(dist_dir)
     stamp_fingerprint(dist_dir, compute_patch_fingerprint())
-    main_module = patch_main_module(dist_dir)
+    main_modules = patch_main_module(dist_dir)
     touched += retarget_upstream_links(dist_dir)
     touched += sync_patch_version(dist_dir, app_ver)
-    return touched + [main_module]
+    return touched + main_modules
 
 
 # ---------------------------------------------------------------- 构建
@@ -646,6 +813,56 @@ def state_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "Antigravity" / "agy-zh"
 
 
+def read_accounts_vault_summary() -> dict:
+    """读取多账号本地保险箱的非敏感元数据摘要（绝不读取或输出加密凭据字段）。"""
+    vp = state_dir() / "accounts.vault.json"
+    if not vp.is_file():
+        return {"vaultFile": str(vp), "exists": False, "activeAccountId": None, "accounts": []}
+    try:
+        raw = json.loads(vp.read_text(encoding="utf-8"))
+        active_id = raw.get("activeAccountId")
+        accounts = []
+        for item in raw.get("accounts", []):
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            accounts.append({
+                "id": item.get("id"),
+                "email": item.get("email", ""),
+                "label": item.get("label", ""),
+                "authMethod": item.get("authMethod", "consumer"),
+                "isGcpTos": bool(item.get("isGcpTos", False)),
+                "isActive": bool(active_id and item.get("id") == active_id),
+                "lastUsedAt": item.get("lastUsedAt", 0),
+            })
+        return {
+            "vaultFile": str(vp),
+            "exists": True,
+            "activeAccountId": active_id,
+            "accounts": accounts,
+        }
+    except Exception as exc:
+        return {"vaultFile": str(vp), "exists": True, "error": str(exc), "activeAccountId": None, "accounts": []}
+
+
+def cmd_accounts(args) -> int:
+    summary = read_accounts_vault_summary()
+    if getattr(args, "json", False):
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
+    print(f"多账号保险箱 : {summary['vaultFile']}")
+    accts = summary.get("accounts") or []
+    if not accts:
+        print("已保存账号   : 0（启动 Antigravity 登录后会自动收录，或在左侧边栏点账号卡片添加）")
+        return 0
+    print(f"已保存账号   : {len(accts)} 个")
+    for a in accts:
+        mark = "* [当前]" if a.get("isActive") else "  "
+        label = f" ({a['label']})" if a.get("label") else ""
+        gcp = " [GCP]" if a.get("isGcpTos") else ""
+        print(f"  {mark} {a.get('email') or a.get('id')}{label}{gcp}")
+    return 0
+
+
 def cmd_status(args) -> int:
     target_asar, exe = discover_installation(args.app_dir, args.asar)
     backup = target_asar.with_name(target_asar.name + BACKUP_SUFFIX)
@@ -664,6 +881,8 @@ def cmd_status(args) -> int:
     missing_lines = 0
     if missing_file.exists():
         missing_lines = sum(1 for _ in missing_file.open("r", encoding="utf-8", errors="ignore"))
+    vault_summary = read_accounts_vault_summary()
+    saved_accounts_count = len(vault_summary.get("accounts") or [])
 
     if getattr(args, "json", False):
         print(json.dumps(
@@ -688,6 +907,8 @@ def cmd_status(args) -> int:
                 "proxyMode": lstat["proxyMode"],
                 "proxyUrl": lstat["proxyUrl"],
                 "lastWorkingProxy": lstat["lastWorkingProxy"],
+                "savedAccountsCount": saved_accounts_count,
+                "activeAccountId": vault_summary.get("activeAccountId"),
             },
             ensure_ascii=True,
         ))
@@ -705,6 +926,7 @@ def cmd_status(args) -> int:
     print(f"词典词条     : {len(dictionary)}")
     print(f"仓库链接     : {GITHUB_REPO}")
     print(f"代理启动器   : {'已部署' if lstat['installed'] else '未部署'} (模式: {lstat['proxyMode']}" + (f", {lstat['proxyUrl']}" if lstat['proxyUrl'] else (f", 最近: {lstat['lastWorkingProxy']}" if lstat['lastWorkingProxy'] else "")) + ")")
+    print(f"多账号切换   : 已启用（左侧边栏）· 本地保险箱已存 {saved_accounts_count} 个账号")
     print(f"进程运行中   : {'是' if running else '否'}")
     if missing_file.exists():
         print(f"漏翻收集     : {missing_file} ({missing_lines} 行)")
@@ -763,6 +985,10 @@ def main(argv=None) -> int:
     p_reset_login = sub.add_parser("reset-login", help="归档清理本地登录缓存，打破 Verify 验证死循环（保留对话与项目）")
     p_reset_login.add_argument("--close", action="store_true", help="自动关闭正在运行的 Antigravity")
     p_reset_login.set_defaults(func=cmd_reset_login)
+
+    p_accounts = sub.add_parser("accounts", help="查看多账号保险箱中已保存的账号摘要（不含凭据明文）")
+    p_accounts.add_argument("--json", action="store_true", help="以 JSON 输出账号摘要")
+    p_accounts.set_defaults(func=cmd_accounts)
 
     p_launcher = sub.add_parser("launcher", parents=[common], help="单独部署、刷新或卸载 Windows 代理启动器与快捷方式")
     p_launcher.add_argument("--proxy", default=None, help="设置代理模式：auto / direct / 代理地址")

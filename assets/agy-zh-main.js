@@ -69,4 +69,10 @@ app.on('will-quit', () => {
   } catch (_e) { /* ignore */ }
 });
 
+try {
+  require('./agy-accounts-main.js');
+} catch (err) {
+  console.error('[agy-accounts] init failed:', err);
+}
+
 module.exports = { STATE_DIR, OUT_FILE };

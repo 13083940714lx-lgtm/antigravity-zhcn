@@ -1,12 +1,14 @@
-# Antigravity Chinese Localization + Multi-Proxy Auto Launcher (antigravity-zhcn)
+# Antigravity Chinese Localization + Multi-Proxy Launcher + Sidebar Multi-Account Switcher (`multi-account`)
 
 [简体中文](README.md) | **English**
 
-Simplified Chinese localization paired with an automatic **multi-proxy launcher** for the **Google Antigravity desktop app**.
+> This branch (`multi-account`) builds on `main` (8,203-entry Chinese localization + multi-proxy launcher) and adds a **left-sidebar multi-account hot switcher**. Switch back to `main` if you prefer the standard edition without account switching.
+
+Simplified Chinese localization paired with an automatic **multi-proxy launcher** and **left-sidebar multi-account switcher** for the **Google Antigravity desktop app**.
 It merges three community dictionaries into an **8,203-entry** main dictionary, pairs it with a hot DOM translation engine
-(Shadow DOM aware, dynamic-string rules), an in-app update checker, automatic gap collection, and a zero-config Windows
-launcher — install once, then **double-click the normal `Antigravity` icon to launch through your active proxy software
-and stay localized automatically** (even after official auto-updates or deleting the extracted folder).
+(Shadow DOM aware, dynamic-string rules), an in-app update checker, automatic gap collection, an **encrypted local multi-account vault with left-sidebar switching**, and a zero-config Windows
+launcher — install once, then **double-click the normal `Antigravity` icon to launch through your active proxy software,
+stay localized automatically, and switch Google accounts right from the left sidebar**.
 
 Verified on **Antigravity 2.37.0 (Windows x64 / Electron 44.9.1)**: menu bar, every settings page, keyboard shortcut list,
 model & quota page, project settings and the chat composer are all Chinese, while code blocks and editor content are left untouched.
@@ -70,6 +72,7 @@ python install.py status                      # versions, login state, fingerpri
 python install.py install --close --launch    # localize + install Windows multi-proxy launcher & launch
 python install.py install --no-launcher --close  # localization only
 python install.py doctor                      # 6-point check for Google login, OAuth endpoints, proxy & language_server
+python install.py accounts                    # inspect non-secret summary of saved accounts in the local vault
 python install.py launcher                    # deploy/refresh launcher & shortcuts without repacking asar
 python install.py proxy --probe               # probe active proxy clients, ports and protocols
 python install.py proxy --gui                 # open Windows proxy config dialog
@@ -89,6 +92,18 @@ After localization, open **Settings (Ctrl+,) → General → 中文汉化与更�
 - The daily auto-check toggle at the bottom can be switched off; once off, no network requests are made at all
 
 ![Localization card in Settings: patch version, online version and repository link](docs/preview-settings-card.png)
+
+---
+
+## Left-Sidebar Multi-Account Switcher (`multi-account` branch)
+
+Adds a native-style account switcher directly in the **left sidebar footer (right above the Settings button)**:
+
+- **Auto-captures your active account** on startup into a locally encrypted vault (`%APPDATA%\Antigravity\agy-zh\accounts.vault.json`)
+- **One-click Add New Account**: saves the active account first, clears active OS credentials & scope, reloads to Antigravity's native Google Sign-In screen, and automatically captures the newly signed-in account
+- **2–4s hot switch without closing Antigravity**: snapshots any refreshed token from the active account, cleanly stops `language_server`, swaps the OS credential (`gemini:antigravity`), `credential-user-scope`, and onboarding email state (preventing repeated Terms prompts), then hot-restarts `language_server` with your existing proxy env intact while keeping all local projects & conversations
+- **Unauthenticated / Verify fallback**: if a logged-out or Google `Verify` screen appears, a compact bottom-left pill lets you jump straight back to any saved account
+- **Security**: OAuth blobs are encrypted at rest via Electron `safeStorage` (Windows DPAPI / macOS Keychain / Linux libsecret), never sent to renderer IPC, never passed via CLI `argv`, and IPC handlers enforce loopback top-frame sender checks
 
 ---
 

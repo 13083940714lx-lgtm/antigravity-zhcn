@@ -1,10 +1,12 @@
-# Antigravity 中文汉化 + 多代理自动启动（antigravity-zhcn）
+# Antigravity 中文汉化 + 多代理自动启动 + 左侧边栏多账号切换（`multi-account` 分支）
 
 **简体中文** | [English](README_EN.md)
 
-面向 **Google Antigravity 桌面版** 的简体中文汉化与多代理自动启动二合一工具：合并三份社区词库为 **8203 条**主词典，
-配合 DOM 热翻译引擎（含 Shadow DOM、动态文案规则）、设置页内更新检查、漏翻自动收集，以及 **Windows 多代理自动启动器**——
-一次安装后，**直接双击桌面 `Antigravity` 图标即可自动识别各类代理软件并保持中文汉化**（即使删掉下载解压包或官方自动升级，依然自动跟上）。
+> 本分支（`multi-account`）在 `main` 分支（8203 条中文汉化 + Windows 多代理自动启动器）基础上，新增**左侧边栏多账号一键热切换**能力；如需不含多账号模块的标准版，请切回 `main` 分支。
+
+面向 **Google Antigravity 桌面版** 的简体中文汉化、多代理自动启动与**左侧边栏多账号切换**三合一工具：合并三份社区词库为 **8203 条**主词典，
+配合 DOM 热翻译引擎（含 Shadow DOM、动态文案规则）、设置页内更新检查、漏翻自动收集、**左侧边栏多账号保险箱与热切换**，以及 **Windows 多代理自动启动器**——
+一次安装后，**直接双击桌面 `Antigravity` 图标即可自动识别各类代理软件、保持中文汉化，并在左侧边栏随时切换不同 Google 账号**。
 
 已在 **Antigravity 2.37.0（Windows x64 / Electron 44.9.1）** 实测：菜单栏、全部设置分页、快捷键列表、
 模型与用量、项目设置、对话输入框均为中文，代码块与编辑器内容不被误翻。
@@ -71,6 +73,7 @@ python install.py status                     # 查看版本、登录态、词典
 python install.py install --close --launch   # 一键汉化 + 部署多代理启动器与快捷方式并启动（Windows）
 python install.py install --no-launcher --close  # 仅安装汉化，不改快捷方式
 python install.py doctor                     # 6 项登录与代理全链路诊断（实测 accounts.google.com / oauth2）
+python install.py accounts                   # 查看多账号保险箱已保存账号摘要（不含凭据明文）
 python install.py launcher                   # 单独部署/刷新代理启动器与快捷方式（不重打 asar）
 python install.py proxy --probe              # 探测本机当前可用的代理软件、端口与协议
 python install.py proxy --gui                # 打开 Windows 图形代理配置窗口
@@ -89,6 +92,21 @@ python install.py restore --close            # 无损还原官方英文原版与
 - 卡片底部「每日启动时自动检查」可以随时关掉，关掉后不再发任何网络请求
 
 ![设置页的汉化卡片：补丁版本、线上版本与仓库地址](docs/preview-settings-card.png)
+
+---
+
+## 左侧边栏多账号便捷切换（`multi-account` 分支专属）
+
+在主界面**左侧边栏底部（「设置」按钮正上方）**直接提供多账号切换入口：
+
+- **自动收录当前账号**：安装后启动 Antigravity，自动读取当前系统凭据并加密收录为首个账号，无需手动导出 token
+- **一键添加新账号**：点击账号卡片 → **`+ 添加 / 登录新账号`**，自动先保存当前号再清空活跃会话并切到原生 Google 登录页；浏览器登录新号后自动收录进列表
+- **2~4 秒原地热切换**：点击列表中的任意账号，主进程自动先保存当前最新刷新后的 token → 停止 `language_server` → 交换系统凭据（`gemini:antigravity`）、插件作用域（`credential-user-scope`）与协议记录 → 原地重启语言服务并重载窗口（不关闭 Electron、不丢代理配置、不重复弹用户协议、保留全部本地对话与项目）
+- **未登录 / Verify 验证页兜底切换**：若某个账号触发 Google `Further action is required / Verify` 或处于退出页，左下角会自动显示「切换已保存账号」胶囊，可一键切回其他正常账号
+- **备注与管理**：支持给每个账号设置备注名（如「主力号」「备用 Pro」）、手动同步（`↻`）与二次确认移除非活跃账号
+- **本地加密与安全边界**：
+  - 所有 OAuth 凭据均通过 Electron `safeStorage`（Windows DPAPI / macOS Keychain / Linux libsecret）加密后存储在 `%APPDATA%\Antigravity\agy-zh\accounts.vault.json`，**不落盘明文 token、不发往渲染进程、不经命令行参数传递、不上传任何服务器**
+  - IPC 接口严格校验本地回环顶层 Hub 窗口来源，隔离内置浏览器 / webview / 远端窗口
 
 ---
 
