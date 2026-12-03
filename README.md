@@ -27,21 +27,22 @@
 2. **双击 `一键安装并启动.bat`**（全程自动，无需敲键盘）：
    - 自动检查 Antigravity 客户端（未安装会引导打开官网）
    - 本机没有 Python？自动静默下载 10.6 MB 官方便携版（不改系统环境、无需管理员权限）
-   - 自动完成中文汉化 + 部署独立多代理启动器 + 接管桌面/开始菜单 `Antigravity` 图标
+   - 自动完成中文汉化 + 启用左侧边栏多账号切换 + 部署独立多代理启动器 + 接管桌面/开始菜单 `Antigravity` 图标
    - **3 秒后自动带代理启动 Antigravity**（刚下载的新用户直接点「使用 Google 账号登录」走正常登录流程即可）
 3. **以后只需直接双击桌面 `Antigravity` 图标**：
    - 自动兼容你的代理软件（Clash Verge / Mihomo / v2rayN / NekoBox / Sing-box / Hiddify / Shadowsocks / 系统代理 / TUN 等）
    - 官方自动更新覆盖回英文后，下次双击**自动重新汉化**
+   - 左侧边栏底部（「设置」正上方）可随时切换或添加多个 Google 账号（2~4 秒原地热切换，无需关闭客户端）
    - 原解压文件夹用完可直接删除，不影响后续使用
 
-> 需要手动改代理端口、排查首次登录网络、或一键还原英文原版？双击同目录的 **`工具箱-配置代理与还原.bat`** 按数字操作即可。
+> 需要手动改代理端口、排查首次登录网络、重置 `Verify` 验证缓存或一键还原英文原版？双击同目录的 **`工具箱-配置代理与还原.bat`** 按数字操作即可。
 
 ### 方式二：把这段提示词交给本机 AI Agent（全自动，支持跨平台）
 
 **环境**：Windows（自动免装 Python）或 macOS / Linux（Python 3.8+）。复制下面**整段**，粘给你电脑上的 Agent（Claude Code / Cursor / Codex / Antigravity 自身都可以）：
 
 ```text
-帮我在这台电脑上安装 Google Antigravity 的简体中文汉化与多代理自动启动器。直接开始执行，不要先问我权限。
+帮我在这台电脑上安装 Google Antigravity 的简体中文汉化、多代理自动启动器与左侧边栏多账号切换。直接开始执行，不要先问我权限。
 
 1. 确认系统（Windows / macOS / Linux）与 Python 3.8+；没有 Python 就先安装。
 2. 获取工程（任选一种）：
@@ -51,10 +52,10 @@
 4. 在工程目录执行：
    Windows:        python install.py install --close
    macOS / Linux:  python3 install.py install --close
-   （Windows 会自动完成汉化 + 部署自包含多代理启动器 + 备份并接管桌面/开始菜单 Antigravity 快捷方式；如仅需纯汉化可加 --no-launcher）
+   （会自动完成界面汉化 + 注入左侧边栏多账号切换 + Windows 下部署自包含多代理启动器并接管桌面/开始菜单快捷方式；如仅需汉化与多账号可加 --no-launcher）
 5. 确认输出里有「汉化完成！」「版本: <客户端版本>」「词条: 8226」，以及 Windows 下的代理探测结果与快捷方式配置信息。
 6. 运行 `python install.py proxy --probe` 核实本机代理探测结果（兼容 Clash / v2rayN / NekoBox / Sing-box / Hiddify / 系统代理 / TUN）。
-7. 通过桌面 Antigravity 快捷方式启动客户端，检查菜单栏、设置页（Ctrl+,）、快捷键页是否中文，并把设置页截图给我。
+7. 通过桌面 Antigravity 快捷方式启动客户端，检查菜单栏、设置页（Ctrl+,）与左侧边栏底部多账号卡片是否正常，并把截图给我。
 8. 第 4 步若提示找不到安装目录，用 --app-dir "<Antigravity 安装目录>" 再执行一次。
 9. 安装后有问题时，执行 python install.py status 并把输出贴给我。
 10. 需要无损还原英文版与原版快捷方式：python install.py restore --close。
@@ -62,16 +63,17 @@
 注意：不要删除 resources\app.asar.original.bak（官方原版备份）；不要改动我的项目与对话数据。
 ```
 
-> Agent 只需要 Python；汉化只改本地界面文案，启动器只读取本机代理配置，不改账号逻辑、不上传任何数据。
+> Agent 只需要 Python；汉化只改本地界面文案，启动器只读取本机代理配置，多账号凭据经系统安全存储（Windows DPAPI / macOS Keychain / Linux libsecret）加密保存在本地，不上传任何数据。
 
 ### 方式三：命令行（任意平台）
 
 ```bash
-python install.py status                     # 查看版本、登录态、词典指纹、启动器与代理状态
-python install.py install --close --launch   # 一键汉化 + 部署多代理启动器与快捷方式并启动（Windows）
-python install.py install --no-launcher --close  # 仅安装汉化，不改快捷方式
-python install.py doctor                     # 6 项登录与代理全链路诊断（实测 accounts.google.com / oauth2）
+python install.py status                     # 查看版本、登录态、词典指纹、已保存账号数、启动器与代理状态
+python install.py install --close --launch   # 一键汉化 + 多账号切换 + 部署多代理启动器与快捷方式并启动（Windows）
+python install.py install --no-launcher --close  # 仅安装汉化与多账号切换，不改快捷方式
 python install.py accounts                   # 查看多账号保险箱已保存账号摘要（不含凭据明文）
+python install.py doctor                     # 6 项登录与代理全链路诊断（实测 accounts.google.com / oauth2）
+python install.py reset-login --close        # 归档清理旧登录缓存，修复 Verify 验证死循环（保留对话与项目）
 python install.py launcher                   # 单独部署/刷新代理启动器与快捷方式（不重打 asar）
 python install.py proxy --probe              # 探测本机当前可用的代理软件、端口与协议
 python install.py proxy --gui                # 打开 Windows 图形代理配置窗口
@@ -180,6 +182,7 @@ python install.py install --block-auto-update
    - `Permanently deletes <项目> including N active conversations.` → `永久删除 <项目>，包括 N 个活跃对话`
    - `N active conversations` → `N 个活跃对话`（修复项目设置页残留英文）
    - `Send feedback as <邮箱>` → `以 <邮箱> 身份发送反馈`
+   - 短相对时间（`7m ago` / `2h ago` / `3d ago`）、`N files changed`、`N/M steps`、`Marked N conversations as read`、`Leaving on <日期>` 等动态文案规则
 3. **漏翻自动收集系统**（本项目新增）：
    渲染层收集器（二次确认去噪，跳过代码块 / 编辑器 / 输入框）→ IPC → 主进程落盘
    `%APPDATA%\Antigravity\agy-zh\missing.jsonl`；`tools/report_missing.py` 自动过滤品牌名、标识符、快捷键、邮箱，
@@ -197,6 +200,10 @@ python install.py install --block-auto-update
 7. **扩展市场 / 插件目录文案**：Google Workspace、Gmail、Cloudflare、Docusign、n8n、Better Stack、Arize AX、
    Spacefast、ClickUp、Granola 等 20+ 集成的描述与分类名（科学文献 / 结构生物学 / 质谱分析）已中文化，
    并新增「`See N more` → 查看另外 N 个」动态规则；收集器单条上限由 140 提到 260 字符，长描述也能被纳入。
+8. **左侧边栏多账号便捷热切换**（本项目新增）：
+   在左侧边栏底部（「设置」正上方）提供原生风格多账号卡片与未登录/`Verify` 页左下角兜底切换胶囊；基于 Electron `safeStorage`（Windows DPAPI / macOS Keychain / Linux libsecret）加密存储多个账号凭据，切换时先保留最新刷新后的 `refresh_token` 再原地重启 `language_server`，2~4 秒切号不关窗口、不丢代理、保留全部对话与项目。
+9. **零依赖多代理自动启动器与首次登录护航**（本项目新增）：
+   Windows 免装 Python 一键开箱即用（无 Python 自动下载官方便携版），6 级代理自动探测（兼容 Clash / v2rayN / NekoBox / Sing-box / Hiddify / 系统代理 / TUN），官方更新后双击图标自动重新汉化，并提供 6 项登录诊断（`doctor`）与安全登录重置（`reset-login`）。
 
 ---
 
@@ -219,21 +226,24 @@ python install.py install --block-auto-update
 ```
 antigravity-zhcn/
 ├─ 一键安装并启动.bat                   Windows 唯一主入口（免装 Python，双击自动装好并启动）
-├─ 工具箱-配置代理与还原.bat            Windows 交互菜单（配代理 / 6 项登录诊断 / 看状态 / 还原英文）
-├─ install.py                           主安装器：status / install / launcher / proxy / doctor / restore / build
+├─ 工具箱-配置代理与还原.bat            Windows 交互菜单（配代理 / 登录诊断 / 看状态 / 重置登录缓存 / 还原英文）
+├─ install.py                           主安装器：status / install / accounts / launcher / proxy / doctor / reset-login / restore / build
 ├─ launcher.py                          多代理启动器部署、快捷方式备份/接管/还原、首次登录全链路诊断
 ├─ assets/
 │  ├─ dict.json                         主词典（合并 overrides 后共 8226 条）
-│  ├─ overrides.json                    本项目增补 / 覆盖词条
+│  ├─ overrides.json                    本项目增补 / 覆盖词条（含条款页、Verify 页、配额与扩展市场文案）
 │  ├─ engine_preload.js                 DOM 翻译引擎模板
 │  ├─ collector.js                      漏翻收集器（渲染进程）
-│  └─ agy-zh-main.js                    漏翻落盘（主进程）
+│  ├─ agy-zh-main.js                    漏翻落盘与主进程模块加载（主进程）
+│  ├─ agy-accounts-main.js              多账号本地加密保险箱与原地热切换驱动（主进程）
+│  └─ accounts_preload.js               左侧边栏多账号卡片与未登录兜底胶囊（渲染进程）
 ├─ vendor/                              上游 MIT 代码：ASAR 编解码 + 主进程补丁
 ├─ tools/
 │  ├─ launcher/Setup-OneClick.ps1       零依赖一键安装向导与工具箱（自动备齐便携 Python）
 │  ├─ launcher/Start-Antigravity.ps1    Windows 多代理自动启动 + 自动汉化启动器
 │  ├─ bat/                              独立单项批处理（英文/单项快捷入口）
 │  ├─ report_missing.py                 漏翻分析
+│  ├─ set_repo_meta.py                  GitHub 仓库简介与主题标签同步
 │  └─ publish_release.py                Release 打包与发布
 └─ docs/                                截图
 ```
@@ -258,8 +268,11 @@ antigravity-zhcn/
 请求本仓库的 Releases（`13083940714lx-lgtm/antigravity-zhcn`）。若本仓库尚未发布 Release，会提示"暂未获取到线上版本"，
 不影响本地汉化。发布 Release 后在应用内即可直接更新。
 
+**切换账号会删掉我的历史对话或项目吗？Token 会明文落盘吗？**
+不会。切号仅切换系统登录凭据（`gemini:antigravity`）与插件作用域，完整保留全部本地对话和项目；所有账号凭据都通过系统级加密（Windows DPAPI / macOS Keychain / Linux libsecret）保存在 `%APPDATA%\Antigravity\agy-zh\accounts.vault.json`，不会明文存储、不经命令行传参、不发送给渲染进程或任何外部服务器。
+
 **会上传数据吗？**
-不会。汉化只改本地界面文案；更新检查仅在开启时请求一次 Releases 版本号；漏翻收集只写本地文件。
+不会。汉化只改本地界面文案；更新检查仅在开启时请求一次 Releases 版本号；漏翻收集与多账号加密保险箱均仅保存在本机。
 
 **代码会被翻译吗？**
 不会。引擎跳过 `code / pre / kbd`、编辑器（Monaco / CodeMirror）、输入框与用户消息。

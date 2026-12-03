@@ -200,7 +200,7 @@ function Get-ActiveLauncherPs1 {
 }
 
 function Invoke-OneClickInstall {
-    Write-Banner 'Antigravity 一键安装并启动（多代理 + 自动汉化）'
+    Write-Banner 'Antigravity 一键安装并启动（多代理 + 自动汉化 + 多账号切换）'
 
     # [1/4] 检查 Antigravity
     Write-Host '[1/4] 检查 Google Antigravity 客户端…' -ForegroundColor Cyan
@@ -225,9 +225,9 @@ function Invoke-OneClickInstall {
     Write-Host '[2/4] 准备运行环境（无 Python 时自动配置免安装版）…' -ForegroundColor Cyan
     $py = Ensure-Python
 
-    # [3/4] 一键汉化 + 部署自包含多代理启动器 + 接管桌面图标
+    # [3/4] 一键汉化 + 启用多账号切换 + 部署自包含多代理启动器 + 接管桌面图标
     Write-Host ''
-    Write-Host '[3/4] 正在汉化界面、部署多代理启动器并配置桌面图标…' -ForegroundColor Cyan
+    Write-Host '[3/4] 正在汉化界面、启用左侧边栏多账号切换并部署多代理启动器…' -ForegroundColor Cyan
     & $py.Exe @($py.Args) $InstallPy install --close
     if ($LASTEXITCODE -ne 0) {
         throw "安装过程返回错误码 $LASTEXITCODE，请查看上方提示。"
@@ -258,7 +258,7 @@ function Invoke-OneClickInstall {
     Write-Host ''
     Write-Host '============================================================' -ForegroundColor Green
     Write-Host '  安装成功！本解压文件夹用完可直接删除。' -ForegroundColor Green
-    Write-Host '  以后只需直接双击桌面「Antigravity」图标，即可自动走代理并保持中文！' -ForegroundColor White
+    Write-Host '  以后只需直接双击桌面「Antigravity」图标，即可自动走代理、保持中文并在左侧边栏随时切号！' -ForegroundColor White
     Write-Host '============================================================' -ForegroundColor Green
 
     if (-not $NoLaunch) {

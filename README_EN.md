@@ -29,17 +29,17 @@ model & quota page, project settings and the chat composer are all Chinese, whil
 2. **Double-click `一键安装并启动.bat`** (or `tools/bat/install.bat`):
    - Automatically checks Antigravity installation (opens the download page if missing)
    - No Python on your PC? Silently downloads the official 10.6 MB portable Python 3.12 embeddable zip (no admin rights, no PATH changes)
-   - Patches the UI, deploys the self-contained multi-proxy launcher, updates your Desktop / Start Menu `Antigravity` shortcuts, and **auto-launches Antigravity in 3 seconds** (fresh users can sign in with Google normally right away)
-3. **From then on, simply double-click the normal Desktop `Antigravity` icon** — your active proxy software is auto-detected and official updates are re-localized automatically. You may delete the unzipped folder afterwards.
+   - Patches the UI, enables the left-sidebar multi-account switcher, deploys the self-contained multi-proxy launcher, updates your Desktop / Start Menu `Antigravity` shortcuts, and **auto-launches Antigravity in 3 seconds** (fresh users can sign in with Google normally right away)
+3. **From then on, simply double-click the normal Desktop `Antigravity` icon** — your active proxy software is auto-detected, official updates are re-localized automatically, and you can hot-switch Google accounts anytime from the left sidebar footer. You may delete the unzipped folder afterwards.
 
-> Double-click **`工具箱-配置代理与还原.bat`** anytime to configure a proxy via GUI, run the 6-point login doctor, check status, or restore the original English build & shortcuts.
+> Double-click **`工具箱-配置代理与还原.bat`** anytime to configure a proxy via GUI, run the 6-point login doctor, reset stale `Verify` login cache, check status, or restore the original English build & shortcuts.
 
 ### Option 2: Hand this prompt to your local AI agent (cross-platform)
 
 **Requirements**: Windows (portable Python fetched automatically) or macOS / Linux (Python 3.8+). Copy the whole block below to your agent:
 
 ```text
-Please install the Simplified Chinese localization and multi-proxy auto launcher for Google Antigravity on this machine.
+Please install the Simplified Chinese localization, multi-proxy auto launcher, and left-sidebar multi-account switcher for Google Antigravity on this machine.
 Start executing immediately; do not ask for permission first.
 
 1. Confirm the OS (Windows / macOS / Linux) and Python 3.8+; install Python first if missing.
@@ -50,10 +50,10 @@ Start executing immediately; do not ask for permission first.
 4. Inside the project directory run:
    Windows:        python install.py install --close
    macOS / Linux:  python3 install.py install --close
-   (On Windows this localizes the app, deploys the self-contained multi-proxy launcher, and backs up & updates the Desktop/Start Menu Antigravity shortcuts; pass --no-launcher for localization only)
+   (Localizes the app, injects the left-sidebar multi-account switcher, and on Windows deploys the self-contained multi-proxy launcher & updates Desktop/Start Menu shortcuts; pass --no-launcher to skip shortcuts)
 5. Confirm the output contains "汉化完成！", "版本: <client version>", "词条: 8226", and the detected proxy summary.
 6. Run `python install.py proxy --probe` to verify proxy detection (works with Clash, v2rayN, NekoBox, Sing-box, Hiddify, Windows system proxy, TUN, etc.).
-7. Launch Antigravity via its desktop shortcut, check the menu bar, Settings (Ctrl+,) and keyboard shortcuts page are Chinese, then send me a screenshot of the settings page.
+7. Launch Antigravity via its desktop shortcut, verify the menu bar, Settings (Ctrl+,), and the left-sidebar multi-account card, then send me a screenshot.
 8. If step 4 says the installation directory cannot be found, re-run with --app-dir "<Antigravity install dir>".
 9. If anything looks wrong, run `python install.py status` and paste the output.
 10. To losslessly restore English and original shortcuts: `python install.py restore --close`.
@@ -61,16 +61,17 @@ Start executing immediately; do not ask for permission first.
 Notes: do not delete resources\app.asar.original.bak (the original backup); do not touch my projects or chats.
 ```
 
-> The agent only needs Python. Localization changes UI strings on disk only, and the launcher only inspects local proxy settings — no account logic, no data upload.
+> The agent only needs Python. Localization changes UI strings locally, the launcher only inspects local proxy settings, and saved account tokens stay encrypted locally via OS secure storage (DPAPI / Keychain / libsecret) with zero data upload.
 
 ### Option 3: Command line (any platform)
 
 ```bash
-python install.py status                      # versions, login state, fingerprint, launcher & proxy state
-python install.py install --close --launch    # localize + install Windows multi-proxy launcher & launch
-python install.py install --no-launcher --close  # localization only
-python install.py doctor                      # 6-point check for Google login, OAuth endpoints, proxy & language_server
+python install.py status                      # versions, login state, fingerprint, saved accounts, launcher & proxy state
+python install.py install --close --launch    # localize + multi-account switcher + Windows multi-proxy launcher & launch
+python install.py install --no-launcher --close  # localization + multi-account switcher only
 python install.py accounts                    # inspect non-secret summary of saved accounts in the local vault
+python install.py doctor                      # 6-point check for Google login, OAuth endpoints, proxy & language_server
+python install.py reset-login --close         # archive stale login cache to break Verify loops (keeps chats & projects)
 python install.py launcher                    # deploy/refresh launcher & shortcuts without repacking asar
 python install.py proxy --probe               # probe active proxy clients, ports and protocols
 python install.py proxy --gui                 # open Windows proxy config dialog
@@ -178,6 +179,7 @@ The dictionary and the DOM engine come from these excellent MIT-licensed project
    - `Permanently deletes <project> including N active conversations.` → `永久删除 <project>，包括 N 个活跃对话`
    - `N active conversations` → `N 个活跃对话` (fixes leftover English on the project settings page)
    - `Send feedback as <email>` → `以 <email> 身份发送反馈`
+   - short relative times (`7m ago` / `2h ago` / `3d ago`), `N files changed`, `N/M steps`, `Marked N conversations as read`, `Leaving on <date>`
 3. **Automatic untranslated-text collection** (new): a renderer-side collector with two-pass confirmation
    (skips code blocks, editors and inputs) reports through IPC to the main process, which appends to
    `%APPDATA%\Antigravity\agy-zh\missing.jsonl`. `tools/report_missing.py` filters out brand names, identifiers,
@@ -198,6 +200,13 @@ The dictionary and the DOM engine come from these excellent MIT-licensed project
    (Scientific Literature / Structural Biology / Mass Spectrometry) are localized, with a new
    `See N more` → `查看另外 N 个` rule; the collector's per-string limit was raised from 140 to 260 characters so long
    descriptions are captured too.
+8. **Left-sidebar multi-account hot switcher** (new): native-style switcher right above the Settings button (plus a
+   bottom-left fallback pill on logged-out / `Verify` screens) backed by an OS-encrypted local vault (`safeStorage`:
+   Windows DPAPI / macOS Keychain / Linux libsecret). Hot-restarts `language_server` in 2–4s without closing Electron,
+   losing proxy env, or touching local conversations and projects.
+9. **Zero-dependency Windows multi-proxy launcher & first-login guard** (new): auto-downloads official portable Python 3.12
+   when missing, resolves proxies across 6 tiers (Clash / v2rayN / NekoBox / Sing-box / Hiddify / system proxy / TUN),
+   auto-re-localizes after official updates, and ships `doctor` and `reset-login` recovery helpers.
 
 ---
 
@@ -220,21 +229,24 @@ be handled as regex rules in `ENGINE_EXTRA` inside `install.py`.
 ```
 antigravity-zhcn/
 ├─ 一键安装并启动.bat                   main Windows entry (no Python needed: auto-install & launch)
-├─ 工具箱-配置代理与还原.bat            Windows interactive toolbox (proxy GUI / login doctor / status / restore)
-├─ install.py                           main installer: status / install / launcher / proxy / doctor / restore / build
+├─ 工具箱-配置代理与还原.bat            Windows interactive toolbox (proxy GUI / login doctor / status / reset-login / restore)
+├─ install.py                           main installer: status / install / accounts / launcher / proxy / doctor / reset-login / restore / build
 ├─ launcher.py                          multi-proxy launcher deployment, shortcut backup/restore & first-login doctor
 ├─ assets/
 │  ├─ dict.json                         main dictionary (8,226 entries with overrides)
-│  ├─ overrides.json                    project-level additions / overrides
+│  ├─ overrides.json                    project-level additions / overrides (onboarding, Verify, quotas & marketplace)
 │  ├─ engine_preload.js                 DOM translation engine template
 │  ├─ collector.js                      untranslated-text collector (renderer)
-│  └─ agy-zh-main.js                    collector sink (main process)
+│  ├─ agy-zh-main.js                    collector sink & main-process module loader
+│  ├─ agy-accounts-main.js              encrypted multi-account vault & hot-switch driver (main process)
+│  └─ accounts_preload.js               left-sidebar multi-account card & unauthenticated fallback pill (renderer)
 ├─ vendor/                              upstream MIT code: ASAR codec + main-process patches
 ├─ tools/
 │  ├─ launcher/Setup-OneClick.ps1       zero-dependency setup wizard & toolbox (auto portable Python)
 │  ├─ launcher/Start-Antigravity.ps1    Windows multi-proxy + auto-localization launcher
 │  ├─ bat/                              standalone English / single-action batch entries
 │  ├─ report_missing.py                 gap analysis
+│  ├─ set_repo_meta.py                  GitHub repo description & topics sync
 │  └─ publish_release.py                Release packaging & publishing
 └─ docs/                                screenshots
 ```
@@ -257,9 +269,11 @@ Just double-click your Desktop `Antigravity` icon and it will re-localize automa
 It queries this repo's Releases (`13083940714lx-lgtm/antigravity-zhcn`). Until a release is published it reports that no
 online version was found, which does not affect the local localization.
 
+**Does switching accounts erase local chats/projects or save tokens in plaintext?**
+No. Switching swaps only the active OS credential (`gemini:antigravity`) and plugin scope while preserving all local conversations and projects. Saved OAuth blobs are encrypted at rest via OS secure storage (`safeStorage`) in `%APPDATA%\Antigravity\agy-zh\accounts.vault.json`, never passed via CLI args, and never sent to renderer IPC or any remote server.
+
 **Does it upload anything?**
-No. Only local UI strings are changed; the update check requests a release version at most once per day when enabled;
-collected gaps stay in a local file.
+No. Localization changes local UI strings only; the update check requests a release version at most once per day when enabled; collected gaps and the encrypted account vault stay strictly local.
 
 **Will my code be translated?**
 No. The engine skips `code / pre / kbd`, editors (Monaco / CodeMirror), inputs and user messages.
