@@ -280,9 +280,10 @@ function Invoke-ToolboxMenu {
         Write-Host '  [3] 查看当前汉化、代理与启动器状态'
         Write-Host '  [4] 强制重新汉化并刷新桌面快捷方式'
         Write-Host '  [5] 一键还原官方英文原版与原始快捷方式'
+        Write-Host '  [6] 重置本地登录缓存 / 修复「Verify 验证卡死」死循环（保留对话与项目）'
         Write-Host '  [0] 退出'
         Write-Host ''
-        $sel = (Read-Host '请输入数字并回车 [0-5]').Trim()
+        $sel = (Read-Host '请输入数字并回车 [0-6]').Trim()
         if ($sel -eq '0' -or $sel -eq '') { return 0 }
 
         try {
@@ -301,8 +302,15 @@ function Invoke-ToolboxMenu {
             } elseif ($sel -eq '5') {
                 $py = Ensure-Python
                 & $py.Exe @($py.Args) $InstallPy restore --close
+            } elseif ($sel -eq '6') {
+                $py = Ensure-Python
+                & $py.Exe @($py.Args) $InstallPy reset-login --close
+                $openPerm = Read-Host '是否在浏览器打开 Google 账号授权管理页（移除旧授权）？[y/N]'
+                if ($openPerm -imatch '^y') {
+                    Start-Process 'https://myaccount.google.com/permissions'
+                }
             } else {
-                Write-Host '无效选项，请输入 0 到 5 之间的数字。' -ForegroundColor Yellow
+                Write-Host '无效选项，请输入 0 到 6 之间的数字。' -ForegroundColor Yellow
             }
         } catch {
             Write-Host "执行失败：$($_.Exception.Message)" -ForegroundColor Red

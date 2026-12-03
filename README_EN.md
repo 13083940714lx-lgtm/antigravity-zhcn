@@ -3,7 +3,7 @@
 [简体中文](README.md) | **English**
 
 Simplified Chinese localization paired with an automatic **multi-proxy launcher** for the **Google Antigravity desktop app**.
-It merges three community dictionaries into an **8,190-entry** main dictionary, pairs it with a hot DOM translation engine
+It merges three community dictionaries into an **8,203-entry** main dictionary, pairs it with a hot DOM translation engine
 (Shadow DOM aware, dynamic-string rules), an in-app update checker, automatic gap collection, and a zero-config Windows
 launcher — install once, then **double-click the normal `Antigravity` icon to launch through your active proxy software
 and stay localized automatically** (even after official auto-updates or deleting the extracted folder).
@@ -51,7 +51,7 @@ Start executing immediately; do not ask for permission first.
    Windows:        python install.py install --close
    macOS / Linux:  python3 install.py install --close
    (On Windows this localizes the app, deploys the self-contained multi-proxy launcher, and backs up & updates the Desktop/Start Menu Antigravity shortcuts; pass --no-launcher for localization only)
-5. Confirm the output contains "汉化完成！", "版本: <client version>", "词条: 8190", and the detected proxy summary.
+5. Confirm the output contains "汉化完成！", "版本: <client version>", "词条: 8203", and the detected proxy summary.
 6. Run `python install.py proxy --probe` to verify proxy detection (works with Clash, v2rayN, NekoBox, Sing-box, Hiddify, Windows system proxy, TUN, etc.).
 7. Launch Antigravity via its desktop shortcut, check the menu bar, Settings (Ctrl+,) and keyboard shortcuts page are Chinese, then send me a screenshot of the settings page.
 8. If step 4 says the installation directory cannot be found, re-run with --app-dir "<Antigravity install dir>".
@@ -157,7 +157,7 @@ The dictionary and the DOM engine come from these excellent MIT-licensed project
 
 **Improvements made by this project**:
 
-1. **Dictionary merged and extended to 8,190 entries** — deduplicated merge of the three sources above, filling gaps
+1. **Dictionary merged and extended to 8,203 entries** — deduplicated merge of the three sources above, filling gaps
    that no single project covered (e.g. `Input Box`, `Reasoning Effort`,
    `Choose which key sends a message in the chat composer.`).
 2. **New dynamic-string rules** (not covered upstream):
@@ -211,7 +211,7 @@ antigravity-zhcn/
 ├─ install.py                           main installer: status / install / launcher / proxy / doctor / restore / build
 ├─ launcher.py                          multi-proxy launcher deployment, shortcut backup/restore & first-login doctor
 ├─ assets/
-│  ├─ dict.json                         8,190-entry main dictionary
+│  ├─ dict.json                         main dictionary (8,203 entries with overrides)
 │  ├─ overrides.json                    project-level additions / overrides
 │  ├─ engine_preload.js                 DOM translation engine template
 │  ├─ collector.js                      untranslated-text collector (renderer)
@@ -229,6 +229,13 @@ antigravity-zhcn/
 ---
 
 ## FAQ
+
+**Seeing "Further action is required to use Antigravity / Please verify your account"?**
+This is a **Google server-side anti-abuse security check** (triggered by shared VPN/proxy IPs, unsupported regions, or stale local OAuth tokens — not a bug in the patch or launcher):
+1. Switch your proxy to a clean, supported region (e.g., US / Japan / Singapore) and make sure **System Proxy** or **TUN mode** is enabled so your browser can load the verification page.
+2. Click **Verify**, confirm the browser is signed into the **exact same Google account**, and finish the device/SMS check.
+3. Still stuck in a verification loop? Remove stale **Antigravity / Google Code Assist** access at [myaccount.google.com/permissions](https://myaccount.google.com/permissions), then run option `[6]` in `工具箱-配置代理与还原.bat` (`python install.py reset-login --close`, which archives stale login cache while keeping all conversations & projects intact).
+4. Re-open Antigravity via the Desktop shortcut and sign in again.
 
 **An official auto-update reverted the UI to English.**
 Just double-click your Desktop `Antigravity` icon and it will re-localize automatically (or double-click `一键安装并启动.bat`); settings and chat history are untouched.

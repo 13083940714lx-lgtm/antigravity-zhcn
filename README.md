@@ -2,7 +2,7 @@
 
 **简体中文** | [English](README_EN.md)
 
-面向 **Google Antigravity 桌面版** 的简体中文汉化与多代理自动启动二合一工具：合并三份社区词库为 **8190 条**主词典，
+面向 **Google Antigravity 桌面版** 的简体中文汉化与多代理自动启动二合一工具：合并三份社区词库为 **8203 条**主词典，
 配合 DOM 热翻译引擎（含 Shadow DOM、动态文案规则）、设置页内更新检查、漏翻自动收集，以及 **Windows 多代理自动启动器**——
 一次安装后，**直接双击桌面 `Antigravity` 图标即可自动识别各类代理软件并保持中文汉化**（即使删掉下载解压包或官方自动升级，依然自动跟上）。
 
@@ -52,7 +52,7 @@
    Windows:        python install.py install --close
    macOS / Linux:  python3 install.py install --close
    （Windows 会自动完成汉化 + 部署自包含多代理启动器 + 备份并接管桌面/开始菜单 Antigravity 快捷方式；如仅需纯汉化可加 --no-launcher）
-5. 确认输出里有「汉化完成！」「版本: <客户端版本>」「词条: 8190」，以及 Windows 下的代理探测结果与快捷方式配置信息。
+5. 确认输出里有「汉化完成！」「版本: <客户端版本>」「词条: 8203」，以及 Windows 下的代理探测结果与快捷方式配置信息。
 6. 运行 `python install.py proxy --probe` 核实本机代理探测结果（兼容 Clash / v2rayN / NekoBox / Sing-box / Hiddify / 系统代理 / TUN）。
 7. 通过桌面 Antigravity 快捷方式启动客户端，检查菜单栏、设置页（Ctrl+,）、快捷键页是否中文，并把设置页截图给我。
 8. 第 4 步若提示找不到安装目录，用 --app-dir "<Antigravity 安装目录>" 再执行一次。
@@ -157,7 +157,7 @@ python install.py install --block-auto-update
 
 在上述基础上，**本项目做的优化**：
 
-1. **词库合并扩到 8190 条**：三份词库去重合并，补齐单一项目缺失的条目（如 `Input Box`、`Reasoning Effort`、
+1. **词库合并扩到 8203 条**：三份词库去重合并，补齐单一项目缺失的条目（如 `Input Box`、`Reasoning Effort`、
    `Choose which key sends a message in the chat composer.` 等上游漏翻项）。
 2. **新增动态文案规则**（上游未覆盖）：
    - `Version 2.34.0` → `版本 2.34.0`
@@ -207,7 +207,7 @@ antigravity-zhcn/
 ├─ install.py                           主安装器：status / install / launcher / proxy / doctor / restore / build
 ├─ launcher.py                          多代理启动器部署、快捷方式备份/接管/还原、首次登录全链路诊断
 ├─ assets/
-│  ├─ dict.json                         主词典 8190 条
+│  ├─ dict.json                         主词典（合并 overrides 后共 8203 条）
 │  ├─ overrides.json                    本项目增补 / 覆盖词条
 │  ├─ engine_preload.js                 DOM 翻译引擎模板
 │  ├─ collector.js                      漏翻收集器（渲染进程）
@@ -225,6 +225,15 @@ antigravity-zhcn/
 ---
 
 ## 常见问题
+
+**登录时出现「Further action is required to use Antigravity / 需要进一步验证才能使用 Antigravity」怎么办？**
+这是 **Google 服务端反滥用系统触发的账号二次验证（并非汉化或启动器故障）**，常见于共享机场 IP、受限地区 IP 或浏览器账号不一致。按以下 4 步即可解决：
+1. **换干净支持地区节点**：在代理软件（v2rayN / Clash 等）切换到**美国 / 日本 / 新加坡**等低复用稳定节点，并开启**系统代理**或 **TUN 模式**（避免浏览器打不开验证页）。
+2. **确认浏览器账号一致并完成验证**：点击页面上的 **「前往验证（Verify）」**，确保浏览器打开验证页时登录的是**与 Antigravity 完全相同的 Google 账号**，完成设备确认或短信验证（短信收不到时可把验证链接发到已登同账号的手机上选「设备确认」）。
+3. **验证完仍死循环？清旧缓存与旧授权**：
+   - 打开 [myaccount.google.com/permissions](https://myaccount.google.com/permissions)，移除旧的 **Antigravity / Google Code Assist** 授权；
+   - 双击 `工具箱-配置代理与还原.bat` 选 **`[6] 重置本地登录缓存`**（或运行 `python install.py reset-login --close`，仅归档旧登录缓存，**完整保留所有对话与项目**）。
+4. **重新登录**：双击桌面 `Antigravity` 图标，点击「重新登录」即可正常进入。
 
 **官方自动更新后变回英文？**
 直接双击桌面 `Antigravity` 图标就会自动重新汉化；若未触发，双击 `一键安装并启动.bat` 即可，配置与对话记录不受影响。

@@ -714,6 +714,32 @@ def run_login_doctor(root_dir: Path, app_exe: Path | None) -> dict[str, Any]:
     }
 
 
+def reset_login_state() -> dict[str, Any]:
+    """安全归档 Antigravity 本地登录缓存以打破 Verify 验证死循环（保留全部对话记录与项目数据）。"""
+    ud = antigravity_user_data_dir()
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    backup_dir = launcher_dir() / "login-backups" / ts
+    targets = [
+        ud / "credential-user-scope",
+        ud / "app_storage.json",
+        ud / "Network" / "Cookies",
+        ud / "Network" / "Cookies-journal",
+    ]
+    archived: list[str] = []
+    for src in targets:
+        if src.is_file():
+            rel = src.relative_to(ud)
+            dst = backup_dir / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+            archived.append(str(rel).replace("\\", "/"))
+    return {
+        "userDataDir": str(ud),
+        "backupDir": str(backup_dir) if archived else "",
+        "archived": archived,
+    }
+
+
 def launch_via_launcher(root_dir: Path) -> bool:
     """非阻塞通过多代理启动器拉起 Antigravity。"""
     if os.name != "nt":

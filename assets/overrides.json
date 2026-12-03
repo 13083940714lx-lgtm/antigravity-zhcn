@@ -75,5 +75,18 @@
   "Build, test, and manage n8n workflows and Agents through your instance MCP server. Use official skills for node setup, credentials, and debugging.": "通过你的实例 MCP 服务器构建、测试和管理 n8n 工作流与智能体。使用官方技能完成节点配置、凭据与调试。",
   "For your hardest, long-horizon tasks": "用于你最艰难、需要长时间推进的任务",
   "The original Gemini 4 model for advanced workflows": "面向高级工作流的初代 Gemini 4 模型",
-  "Use Hydrogen for better quality with lower quota usage": "使用 Hydrogen 可获得更高质量，且配额消耗更低"
+  "Use Hydrogen for better quality with lower quota usage": "使用 Hydrogen 可获得更高质量，且配额消耗更低",
+  "Further action is required to use Antigravity": "需要进一步验证才能使用 Antigravity",
+  "Please verify your account, then sign in again to continue. Learn more by visiting our": "请先验证您的账号，然后重新登录以继续。详情请查看",
+  "Please verify your account, then sign in again to continue. Learn more by visiting our FAQ.": "请先验证您的账号，然后重新登录以继续。详情请查看常见问题。",
+  "Please verify your account, then sign in again to continue.": "请先验证您的账号，然后重新登录以继续。",
+  "Learn more by visiting our": "详情请查看",
+  "FAQ": "常见问题",
+  "Verify": "前往验证",
+  "Verify your account": "验证您的账号",
+  "Account verification required": "需要验证账号",
+  "Please verify your account to continue.": "请先验证您的账号以继续。",
+  "Antigravity is not available in your country or region.": "Antigravity 暂不支持您所在的国家或地区。",
+  "Your account is not eligible to use Antigravity.": "您的账号暂不符合使用 Antigravity 的条件。",
+  "Your current account is not eligible for Antigravity.": "您当前的账号暂不符合 Antigravity 使用条件。"
 }

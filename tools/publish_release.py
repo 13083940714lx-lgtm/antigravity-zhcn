@@ -81,7 +81,7 @@ def notes(version: str) -> str:
   - 首次未登录且仅开启本地代理端口（未开系统代理/TUN）时，启动器自动提示并支持「临时开启系统代理协助系统浏览器打开 `accounts.google.com`（自动放行 `localhost` 回调，登录成功后下次启动自动无损恢复原设置）」
   - 双大小写代理环境变量同步注入（`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` + 小写）与 `antigravity://` 深链零延迟快速通道，保障 OAuth 回调与 `language_server` 稳定换票
   - 内置 6 项登录链路一键诊断（工具箱选项 2 / `python install.py doctor`）
-- **词库 {count} 条 + 适配 Antigravity {version}**：新增词典指纹校验、支持一键无损还原官方英文原版与原始快捷方式
+- **词库 {count} 条 + 适配 Antigravity {version}**：新增 Google 账号二次验证/地区资格拦截页中文词条（`Further action is required` / `Verify` 等）、词典指纹校验、工具箱新增「重置本地登录缓存（保留对话与项目）」以打破 Verify 验证死循环，支持一键无损还原官方英文原版与原始快捷方式
 
 ### 常用命令
 

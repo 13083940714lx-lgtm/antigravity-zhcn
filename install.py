@@ -9,6 +9,7 @@ Antigravity 中文汉化 + 多代理自动启动安装器（Windows / macOS / Li
     python install.py launcher [--proxy auto|direct|URL] [--uninstall]
     python install.py proxy [--probe] [--set auto|direct|URL] [--gui]
     python install.py doctor [--json]
+    python install.py reset-login [--close]
     python install.py build --out OUT.asar
     python install.py restore [--close] [--keep-launcher]
 
@@ -611,6 +612,30 @@ def cmd_doctor(args) -> int:
     return 0
 
 
+def cmd_reset_login(args) -> int:
+    if antigravity_running():
+        if args.close:
+            close_antigravity()
+        else:
+            print("Antigravity 正在运行，请先完全退出（或加 --close 自动关闭）。")
+            return 2
+    res = launcher_mod.reset_login_state()
+    if res["archived"]:
+        print("已安全归档本地登录缓存（你的对话记录与项目文件均完整保留）：")
+        for item in res["archived"]:
+            print(f"  - {item}")
+        print(f"备份位置: {res['backupDir']}")
+    else:
+        print("未发现残留的本地登录缓存文件。")
+    print(
+        "\n解除「Further action is required / 前往验证」死循环建议步骤：\n"
+        "  1. 代理软件切换至美/日/新加坡等稳定低复用节点，并开启【系统代理】或【TUN 模式】\n"
+        "  2. 浏览器访问 https://myaccount.google.com/permissions 移除旧的 Antigravity / Google Code Assist 授权\n"
+        "  3. 双击桌面「Antigravity」重新登录；若弹出验证，确保浏览器当前登录的是【同一个 Google 账号】并完成设备/短信验证，再点「重新登录」"
+    )
+    return 0
+
+
 def state_dir() -> Path:
     """漏翻收集文件的目录（与 Electron 的 app.getPath('userData') 对齐）。"""
     if os.name == "nt":
@@ -734,6 +759,10 @@ def main(argv=None) -> int:
     p_doctor = sub.add_parser("doctor", parents=[common], help="诊断首次 Google 登录、代理连通性、语言服务器与 OAuth 回调链路")
     p_doctor.add_argument("--json", action="store_true", help="以 JSON 输出诊断结果")
     p_doctor.set_defaults(func=cmd_doctor)
+
+    p_reset_login = sub.add_parser("reset-login", help="归档清理本地登录缓存，打破 Verify 验证死循环（保留对话与项目）")
+    p_reset_login.add_argument("--close", action="store_true", help="自动关闭正在运行的 Antigravity")
+    p_reset_login.set_defaults(func=cmd_reset_login)
 
     p_launcher = sub.add_parser("launcher", parents=[common], help="单独部署、刷新或卸载 Windows 代理启动器与快捷方式")
     p_launcher.add_argument("--proxy", default=None, help="设置代理模式：auto / direct / 代理地址")
