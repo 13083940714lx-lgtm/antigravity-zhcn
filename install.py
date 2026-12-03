@@ -308,7 +308,11 @@ def patch_main_accounts_host(dist_dir: Path) -> None:
     stmt_end = brace_close + 1 + tail_m.end()
     opts_obj = text[brace_open : brace_close + 1]
 
-    # 在 onPortChanged 内支持切换账号时将本地 Hub 窗口重置至新端口首页
+    # 在 onPortChanged 内支持：
+    # 1) 切换账号时将本地 Hub 窗口重置至新端口首页（__agyGoHome）；
+    # 2) 切换账号时延迟重载 Hub 窗口（__agyDeferReloadOnNextPort），等 language_server 完成
+    #    postAuthInit 与模型列表拉取后再重载，避免热态渲染进程过早调用 GetUserStatus 触发
+    #    "Auth mode is unspecified, skipping fetchAvailableModels" 导致空模型缓存锁死。
     url_pat = re.compile(
         r"([ \t]*)for\s*\(\s*const\s+win\s+of\s+windows\s*\)\s*\{([\s\S]*?)const\s+targetUrl\s*=\s*(\(0,\s*[A-Za-z_$][\w$]*\.buildLsRestartWindowUrl\)\(currentUrl,\s*newBaseUrl\));"
     )
@@ -325,12 +329,51 @@ def patch_main_accounts_host(dist_dir: Path) -> None:
     if n_sub == 0:
         opts_patched = opts_obj
 
+    base_url_m = re.search(r"const\s+newBaseUrl\s*=\s*([^;]+);", opts_patched)
+    headless_m = re.search(r"([ \t]*)if\s*\(\s*!HEADLESS\s*\)\s*\{", opts_patched)
+    supports_defer_reload = False
+    if base_url_m and headless_m:
+        h_open = headless_m.end() - 1
+        h_close = _find_matching_brace(opts_patched, h_open)
+        if h_close != -1:
+            h_indent = headless_m.group(1)
+            headless_block = opts_patched[headless_m.start() : h_close + 1]
+            reload_base_expr = re.sub(r"\bnewPort\b", "reloadPort", base_url_m.group(1).strip())
+            wrapped_headless = (
+                f"{h_indent}__agyReloadWindowsFn = (reloadPort, forceHome) => {{\n"
+                f"{h_indent}    const newBaseUrl = {reload_base_expr};\n"
+                f"{h_indent}    if (forceHome) {{\n"
+                f"{h_indent}        __agyForceHomeOnNextPort = true;\n"
+                f"{h_indent}        try {{ mendelFlagSync?.refresh?.(); }} catch (_e) {{}}\n"
+                f"{h_indent}    }}\n"
+                f"{headless_block}\n"
+                f"{h_indent}}};\n"
+                f"{h_indent}if (__agyDeferReloadOnNextPort) {{\n"
+                f"{h_indent}    __agyDeferReloadOnNextPort = false;\n"
+                f"{h_indent}    console.log(`[agy-accounts] Deferred Hub window reload on port ${{newPort}} until language server models are ready`);\n"
+                f"{h_indent}}} else {{\n"
+                f"{h_indent}    __agyReloadWindowsFn(newPort, false);\n"
+                f"{h_indent}}}"
+            )
+            opts_patched = opts_patched[: headless_m.start()] + wrapped_headless + opts_patched[h_close + 1 :]
+            supports_defer_reload = True
+
+    defer_flag_js = "true" if supports_defer_reload else "false"
     replacement = (
         f"{indent}// --- AGY_ACCOUNTS_HOST_START ---\n"
         f"{indent}let __agyForceHomeOnNextPort = false;\n"
+        f"{indent}let __agyDeferReloadOnNextPort = false;\n"
+        f"{indent}let __agyReloadWindowsFn = null;\n"
         f"{indent}const __agyLsOpts = {opts_patched};\n"
         f"{indent}global.__agyAccountsHost = {{\n"
+        f"{indent}    supportsDeferredReload: {defer_flag_js},\n"
         f"{indent}    getStorageManager: () => storageManager,\n"
+        f"{indent}    getCsrfToken: () => csrf,\n"
+        f"{indent}    reloadWindows: (port, goHome) => {{\n"
+        f"{indent}        if (typeof __agyReloadWindowsFn === 'function' && port > 0) {{\n"
+        f"{indent}            __agyReloadWindowsFn(port, Boolean(goHome));\n"
+        f"{indent}        }}\n"
+        f"{indent}    }},\n"
         f"{indent}    restartLanguageServer: async (beforeStartFn, opts) => {{\n"
         f"{indent}        await (0, {ls_mod}.killLanguageServer)();\n"
         f"{indent}        let hookErr = null;\n"
@@ -341,11 +384,21 @@ def patch_main_accounts_host(dist_dir: Path) -> None:
         f"{indent}        }} catch (e) {{\n"
         f"{indent}            hookErr = e;\n"
         f"{indent}        }}\n"
-        f"{indent}        if (!hookErr && opts && opts.resetToHome) {{\n"
+        f"{indent}        const deferReload = Boolean({defer_flag_js} && !hookErr && opts && opts.deferWindowReload);\n"
+        f"{indent}        if (deferReload) {{\n"
+        f"{indent}            __agyDeferReloadOnNextPort = true;\n"
+        f"{indent}        }} else if (!hookErr && opts && opts.resetToHome) {{\n"
         f"{indent}            __agyForceHomeOnNextPort = true;\n"
         f"{indent}        }}\n"
-        f"{indent}        handle = await (0, {ls_mod}.startAndMonitorLanguageServer)(targetPort, csrf, __agyLsOpts);\n"
+        f"{indent}        try {{\n"
+        f"{indent}            handle = await (0, {ls_mod}.startAndMonitorLanguageServer)(targetPort, csrf, __agyLsOpts);\n"
+        f"{indent}        }} finally {{\n"
+        f"{indent}            __agyDeferReloadOnNextPort = false;\n"
+        f"{indent}        }}\n"
         f"{indent}        if (hookErr) {{\n"
+        f"{indent}            if (deferReload && typeof __agyReloadWindowsFn === 'function' && handle && handle.port) {{\n"
+        f"{indent}                __agyReloadWindowsFn(handle.port, false);\n"
+        f"{indent}            }}\n"
         f"{indent}            throw hookErr;\n"
         f"{indent}        }}\n"
         f"{indent}        return handle.port;\n"

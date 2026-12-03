@@ -249,7 +249,7 @@
     state.error = '';
     state.info = '';
     state.busy = true;
-    state.busyText = '正在切换至 ' + displayNameOf(acct) + '…';
+    state.busyText = '正在切换至 ' + displayNameOf(acct) + '（同步模型中）…';
     renderAll();
 
     ipc.invoke('agy-accounts:switch', { id: acct.id })

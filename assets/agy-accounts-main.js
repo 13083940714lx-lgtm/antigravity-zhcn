@@ -18,6 +18,7 @@ const { app, BrowserWindow, ipcMain, safeStorage } = require('electron');
 const { execFile } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
+const https = require('https');
 const path = require('path');
 
 const CRED_TARGET = process.env.AGY_ACCOUNTS_CRED_TARGET || 'gemini:antigravity';
@@ -152,6 +153,199 @@ function getUserScopePath() {
 
 function getAppStoragePath() {
   return path.join(getUserDataDir(), 'app_storage.json');
+}
+
+function getLsLogPath() {
+  try {
+    if (app && typeof app.getPath === 'function') {
+      const logsDir = app.getPath('logs');
+      if (logsDir) return path.join(logsDir, 'language_server.log');
+    }
+  } catch (_e) { /* fall back */ }
+  return path.join(getUserDataDir(), 'logs', 'language_server.log');
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function callLsLoopbackRpc(port, csrfToken, method, timeoutMs = 7000) {
+  if (!port || !csrfToken) {
+    return Promise.resolve({ ok: false, status: 0, error: 'missing_port_or_csrf' });
+  }
+  const payload = '{}';
+  return new Promise((resolve) => {
+    let settled = false;
+    let req = null;
+    const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(res);
+    };
+    const timer = setTimeout(() => {
+      try { req && req.destroy(); } catch (_e) {}
+      finish({ ok: false, status: 0, error: 'timeout' });
+    }, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+
+    try {
+      req = https.request(
+        {
+          hostname: '127.0.0.1',
+          port: Number(port),
+          path: `/exa.language_server_pb.LanguageServerService/${method}`,
+          method: 'POST',
+          rejectUnauthorized: false,
+          agent: false,
+          headers: {
+            'content-type': 'application/json',
+            'connect-protocol-version': '1',
+            'x-codeium-csrf-token': csrfToken,
+            'content-length': String(Buffer.byteLength(payload)),
+          },
+        },
+        (res) => {
+          const chunks = [];
+          let total = 0;
+          res.on('data', (chunk) => {
+            total += chunk.length;
+            if (total <= 2 * 1024 * 1024) chunks.push(chunk);
+          });
+          res.on('end', () => {
+            const status = res.statusCode || 0;
+            const text = Buffer.concat(chunks).toString('utf8');
+            if (status !== 200) {
+              finish({ ok: false, status, error: text.slice(0, 240) });
+              return;
+            }
+            try {
+              finish({ ok: true, status, data: text ? JSON.parse(text) : {} });
+            } catch (e) {
+              finish({ ok: false, status, error: e.message });
+            }
+          });
+          res.on('error', (err) => finish({ ok: false, status: 0, error: err.message }));
+        }
+      );
+      req.on('error', (err) => finish({ ok: false, status: 0, error: err.message }));
+      req.end(payload);
+    } catch (err) {
+      finish({ ok: false, status: 0, error: err.message });
+    }
+  });
+}
+
+function extractModelCountFromUserStatus(data) {
+  if (!data || typeof data !== 'object') return 0;
+  const us = data.userStatus || data.user_status;
+  if (!us || typeof us !== 'object') return 0;
+  const cm = us.cascadeModelConfigData || us.cascade_model_config_data;
+  if (!cm || typeof cm !== 'object') return 0;
+  const list = cm.clientModelConfigs || cm.client_model_configs;
+  return Array.isArray(list) ? list.length : 0;
+}
+
+function isAuthInteractiveBlock(authData) {
+  const ar = authData && (authData.authResult || authData.auth_result);
+  if (!ar || typeof ar !== 'object') return false;
+  if (ar.hasValidAuth === true || ar.has_valid_auth === true) return false;
+  return Boolean(
+    ar.verificationRequired ||
+    ar.verification_required ||
+    ar.ineligible ||
+    ar.tosViolation ||
+    ar.tos_violation ||
+    ar.projectRequired ||
+    ar.project_required ||
+    ar.licenseRequired ||
+    ar.license_required ||
+    ar.failureDetails ||
+    ar.failure_details
+  );
+}
+
+async function waitForLsStartupRefreshLog(logPath, startedAtMs, maxWaitMs = 9500, pollMs = 200) {
+  if (!logPath) return { reason: 'no_log' };
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    try {
+      if (fs.existsSync(logPath)) {
+        const st = fs.statSync(logPath);
+        if (st.mtimeMs >= startedAtMs - 1500 && st.size > 0) {
+          const text = fs.readFileSync(logPath, 'utf8');
+          if (/State refresh took \d+ms/.test(text)) {
+            return { reason: 'state_refresh_done' };
+          }
+          if (/Auth mode is unspecified, skipping fetchAvailableModels|FetchAvailableModels failed|Failed to poll FetchAvailableModels/.test(text)) {
+            return { reason: 'fetch_models_failed' };
+          }
+          if (/Ineligible tier:|Verification Required|no stored token/.test(text)) {
+            return { reason: 'auth_blocked' };
+          }
+        }
+      }
+    } catch (_e) { /* keep polling */ }
+    await sleep(Math.min(pollMs, Math.max(20, deadline - Date.now())));
+  }
+  return { reason: 'timeout' };
+}
+
+async function waitForLanguageServerModelsReady(port, csrfToken, opts = {}) {
+  const startedAtMs = opts.startedAtMs || Date.now();
+  const logPath = opts.logPath !== undefined ? opts.logPath : getLsLogPath();
+  const rpcFn = typeof opts.callRpc === 'function' ? opts.callRpc : callLsLoopbackRpc;
+  const logWaitMs = typeof opts.logWaitMs === 'number' ? opts.logWaitMs : 9500;
+  const retryDelayMs = typeof opts.retryDelayMs === 'number' ? opts.retryDelayMs : 800;
+
+  // 1. 零 RPC 等待 language_server 完成 postAuthInit（避免在 AuthMode 未就绪前调用 GetUserStatus 污染 5 分钟空缓存）
+  const logRes = await waitForLsStartupRefreshLog(logPath, startedAtMs, logWaitMs, opts.pollMs || 200);
+  if (logRes.reason === 'auth_blocked') {
+    return { ready: false, stopRetry: true, reason: 'auth_blocked', modelsCount: 0 };
+  }
+
+  let authData = null;
+  if (logRes.reason === 'timeout' || logRes.reason === 'no_log') {
+    // 兜底：若未观察到日志标记，先调用 GetAuthStatus 等待后端鉴权屏障结束，再查模型
+    const authRes = await rpcFn(port, csrfToken, 'GetAuthStatus', 6000);
+    if (authRes && authRes.ok) {
+      authData = authRes.data;
+      if (isAuthInteractiveBlock(authData)) {
+        return { ready: false, stopRetry: true, reason: 'auth_interactive_block', modelsCount: 0 };
+      }
+    }
+  }
+
+  // 2. 验证 GetUserStatus 已包含可用模型目录
+  const us1 = await rpcFn(port, csrfToken, 'GetUserStatus', 6000);
+  const count1 = us1 && us1.ok ? extractModelCountFromUserStatus(us1.data) : 0;
+  if (count1 > 0) {
+    return { ready: true, stopRetry: false, reason: 'ok', modelsCount: count1 };
+  }
+
+  // 3. 若模型数为 0，先确认不是未登录 / Google Verify / 地区限制
+  if (!authData) {
+    const authRes = await rpcFn(port, csrfToken, 'GetAuthStatus', 5000);
+    if (authRes && authRes.ok) {
+      authData = authRes.data;
+      if (isAuthInteractiveBlock(authData)) {
+        return { ready: false, stopRetry: true, reason: 'auth_interactive_block', modelsCount: 0 };
+      }
+    }
+  }
+  const hasTokRes = await rpcFn(port, csrfToken, 'HasAuthToken', 3000);
+  if (hasTokRes && hasTokRes.ok && hasTokRes.data && hasTokRes.data.hasToken === false) {
+    return { ready: false, stopRetry: true, reason: 'no_token', modelsCount: 0 };
+  }
+
+  // 4. 短暂等待后再读一次，防 fetchAvailableModels 刚落盘的毫秒级竞态
+  await sleep(retryDelayMs);
+  const us2 = await rpcFn(port, csrfToken, 'GetUserStatus', 6000);
+  const count2 = us2 && us2.ok ? extractModelCountFromUserStatus(us2.data) : 0;
+  if (count2 > 0) {
+    return { ready: true, stopRetry: false, reason: 'ok_after_recheck', modelsCount: count2 };
+  }
+  return { ready: false, stopRetry: false, reason: logRes.reason || 'empty_models', modelsCount: 0 };
 }
 
 function normalizeEmail(val) {
@@ -663,11 +857,56 @@ function startPostLoginWatcher() {
   }, 2500);
 }
 
-async function applySwapAndRestart(beforeStartFn) {
+async function applySwapAndRestart(beforeStartFn, opts = {}) {
   const host = global.__agyAccountsHost;
   if (host && typeof host.restartLanguageServer === 'function') {
-    await host.restartLanguageServer(beforeStartFn, { resetToHome: true });
-    return { method: 'hot-restart' };
+    const wantModelWait = Boolean(
+      opts.waitForModels &&
+      host.supportsDeferredReload &&
+      typeof host.reloadWindows === 'function' &&
+      typeof host.getCsrfToken === 'function'
+    );
+
+    if (!wantModelWait) {
+      await host.restartLanguageServer(beforeStartFn, { resetToHome: true });
+      return { method: 'hot-restart' };
+    }
+
+    let startedAtMs = Date.now();
+    let activePort = await host.restartLanguageServer(beforeStartFn, {
+      resetToHome: true,
+      deferWindowReload: true,
+    });
+    const csrf = host.getCsrfToken();
+    let modelsReady = false;
+    let retried = false;
+
+    try {
+      const check1 = await waitForLanguageServerModelsReady(activePort, csrf, { startedAtMs });
+      if (check1.ready) {
+        modelsReady = true;
+      } else if (!check1.stopRetry) {
+        // 首次启动可能因代理瞬时 TLS 超时或外部轮询触发空模型缓存，自动静默重启 LS 恢复一次
+        console.warn(`[agy-accounts] Models empty after switch (${check1.reason}); retrying language server once`);
+        retried = true;
+        startedAtMs = Date.now();
+        activePort = await host.restartLanguageServer(null, {
+          resetToHome: true,
+          deferWindowReload: true,
+        });
+        const check2 = await waitForLanguageServerModelsReady(activePort, csrf, { startedAtMs });
+        modelsReady = check2.ready;
+      }
+    } catch (err) {
+      console.warn('[agy-accounts] waitForLanguageServerModelsReady error:', err && err.message ? err.message : String(err));
+    } finally {
+      try {
+        host.reloadWindows(activePort, true);
+      } catch (err) {
+        console.warn('[agy-accounts] reloadWindows failed:', err && err.message ? err.message : String(err));
+      }
+    }
+    return { method: 'hot-restart', modelsReady, retried };
   }
   // 兜底：若未来 Antigravity main.js 结构变化未挂接热重启桥，则改走整应用重启
   await beforeStartFn();
@@ -743,10 +982,10 @@ async function switchAccount(targetId) {
       target.lastUsedAt = Date.now();
       vault.activeAccountId = target.id;
       saveVault(vault);
-    });
+    }, { waitForModels: true });
 
     const finalVault = loadVault();
-    return { ...buildPublicState(finalVault), switchedTo: id, method: result.method };
+    return { ...buildPublicState(finalVault), switchedTo: id, method: result.method, modelsReady: result.modelsReady };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
   } finally {
@@ -909,4 +1148,8 @@ module.exports = {
   addNewAccount,
   renameAccount,
   removeAccount,
+  extractModelCountFromUserStatus,
+  isAuthInteractiveBlock,
+  waitForLsStartupRefreshLog,
+  waitForLanguageServerModelsReady,
 };
