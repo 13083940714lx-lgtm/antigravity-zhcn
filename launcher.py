@@ -18,6 +18,9 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -493,6 +496,242 @@ def install_launcher(
     }
 
 
+def antigravity_user_data_dir() -> Path:
+    if os.name == "nt":
+        base = Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming")))
+        return base / "Antigravity"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Antigravity"
+    return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "Antigravity"
+
+
+def detect_logged_in() -> bool:
+    """判断 Antigravity 是否已完成首次 Google 登录（不读取任何 token/敏感凭据）。"""
+    ud = antigravity_user_data_dir()
+    cred = ud / "credential-user-scope"
+    try:
+        if cred.is_file() and cred.stat().st_size > 0:
+            return True
+    except OSError:
+        pass
+    storage = ud / "app_storage.json"
+    if storage.is_file():
+        try:
+            data = json.loads(storage.read_text(encoding="utf-8", errors="ignore"))
+            if isinstance(data, dict) and str(data.get("agy.onboarding.lastLoginUsername", "")).strip():
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def check_language_server(app_exe: Path | None) -> tuple[bool, str]:
+    """检查核心二进制 language_server 是否完整（防杀软静默隔离导致无法登录/启动）。"""
+    if not app_exe:
+        return False, ""
+    if os.name == "nt":
+        ls = app_exe.parent / "resources" / "bin" / "language_server.exe"
+    elif sys.platform == "darwin":
+        base = app_exe if app_exe.suffix == ".app" else app_exe.parent.parent.parent
+        ls = base / "Contents" / "Resources" / "bin" / "language_server"
+    else:
+        ls = app_exe.parent / "resources" / "bin" / "language_server"
+    return ls.is_file(), str(ls)
+
+
+def _win_internet_settings() -> dict[str, Any]:
+    if os.name != "nt":
+        return {"proxyEnable": False, "proxyServer": "", "proxyOverride": "", "autoConfigUrl": ""}
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        ) as key:
+            def _q(name: str, default: Any) -> Any:
+                try:
+                    val, _ = winreg.QueryValueEx(key, name)
+                    return val
+                except OSError:
+                    return default
+
+            return {
+                "proxyEnable": bool(_q("ProxyEnable", 0)),
+                "proxyServer": str(_q("ProxyServer", "") or ""),
+                "proxyOverride": str(_q("ProxyOverride", "") or ""),
+                "autoConfigUrl": str(_q("AutoConfigURL", "") or ""),
+            }
+    except Exception:
+        return {"proxyEnable": False, "proxyServer": "", "proxyOverride": "", "autoConfigUrl": ""}
+
+
+def _win_protocol_registered() -> tuple[bool, str]:
+    if os.name != "nt":
+        return True, "non-windows"
+    try:
+        import winreg
+
+        for hive, sub in (
+            (winreg.HKEY_CURRENT_USER, r"Software\Classes\antigravity\shell\open\command"),
+            (winreg.HKEY_CLASSES_ROOT, r"antigravity\shell\open\command"),
+        ):
+            try:
+                with winreg.OpenKey(hive, sub) as key:
+                    val, _ = winreg.QueryValueEx(key, "")
+                    if val:
+                        return True, str(val)
+            except OSError:
+                continue
+    except Exception:
+        pass
+    return False, ""
+
+
+def test_http_endpoint(url: str, proxy_url: str = "", timeout: float = 4.5) -> dict[str, Any]:
+    """测试经由指定代理（或直连）访问 Google 登录端点的真实连通性与耗时。"""
+    if proxy_url and proxy_url.lower().startswith("socks"):
+        return {
+            "url": url,
+            "ok": None,
+            "skipped": True,
+            "ms": 0,
+            "detail": "纯 SOCKS5 代理跳过 urllib 探测（建议开启代理软件 Mixed/HTTP 端口以获得最佳兼容性）",
+        }
+
+    handlers = []
+    if proxy_url:
+        handlers.append(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}))
+    else:
+        handlers.append(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(*handlers)
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "agy-zh-doctor/1.0"})
+    t0 = time.monotonic()
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            ms = int((time.monotonic() - t0) * 1000)
+            return {"url": url, "ok": True, "status": resp.status, "ms": ms, "detail": f"HTTP {resp.status}"}
+    except urllib.error.HTTPError as exc:
+        ms = int((time.monotonic() - t0) * 1000)
+        # 404/405/400 说明 TLS + Google 服务器均已连通
+        ok = exc.code in (200, 204, 301, 302, 400, 401, 403, 404, 405)
+        return {"url": url, "ok": ok, "status": exc.code, "ms": ms, "detail": f"HTTP {exc.code}"}
+    except Exception as exc:
+        ms = int((time.monotonic() - t0) * 1000)
+        return {"url": url, "ok": False, "status": 0, "ms": ms, "detail": str(exc)}
+
+
+def run_login_doctor(root_dir: Path, app_exe: Path | None) -> dict[str, Any]:
+    """执行新用户首次登录全链路 6 项体检。"""
+    ls_ok, ls_path = check_language_server(app_exe)
+    logged_in = detect_logged_in()
+
+    probe_data: dict[str, Any] | None = None
+    proxy_info: dict[str, Any] = {"mode": "missing", "source": "none", "primaryUrl": "", "httpUrl": "", "socksUrl": ""}
+    if os.name == "nt":
+        ps1 = launcher_script_path()
+        if not ps1.is_file():
+            ps1 = root_dir / "tools" / "launcher" / LAUNCHER_SCRIPT_NAME
+        probe_data = probe_proxy_windows(ps1)
+        if probe_data and isinstance(probe_data.get("proxy"), dict):
+            proxy_info = probe_data["proxy"]
+    else:
+        found = probe_proxy_cross_platform()
+        if found:
+            u = found[0]["url"]
+            proxy_info = {
+                "mode": "proxy",
+                "source": found[0]["source"],
+                "primaryUrl": u,
+                "httpUrl": u if u.startswith("http") else "",
+                "socksUrl": u if u.startswith("socks") else "",
+            }
+
+    test_proxy = proxy_info.get("httpUrl") or proxy_info.get("primaryUrl") or ""
+    if proxy_info.get("mode") == "direct":
+        test_proxy = ""
+
+    google_accounts = (
+        test_http_endpoint("https://accounts.google.com/generate_204", test_proxy)
+        if proxy_info.get("mode") in ("proxy", "direct")
+        else {"url": "https://accounts.google.com/generate_204", "ok": False, "ms": 0, "detail": "未检测到可用代理"}
+    )
+    google_oauth = (
+        test_http_endpoint("https://oauth2.googleapis.com/token", test_proxy)
+        if proxy_info.get("mode") in ("proxy", "direct")
+        else {"url": "https://oauth2.googleapis.com/token", "ok": False, "ms": 0, "detail": "未检测到可用代理"}
+    )
+
+    inet = _win_internet_settings()
+    proto_ok, proto_cmd = _win_protocol_registered()
+    source_str = str(proxy_info.get("source") or "")
+    is_tun = source_str.startswith("tun:")
+    browser_direct_ok = False
+    if not inet["proxyEnable"] and not inet["autoConfigUrl"] and not is_tun:
+        direct_test = test_http_endpoint("https://accounts.google.com/generate_204", "", timeout=2.0)
+        browser_direct_ok = bool(direct_test.get("ok"))
+
+    browser_ready = bool(inet["proxyEnable"] or inet["autoConfigUrl"] or is_tun or browser_direct_ok)
+
+    ov = inet["proxyOverride"].lower()
+    loopback_bypass_ok = True
+    if os.name == "nt" and inet["proxyEnable"]:
+        loopback_bypass_ok = ("localhost" in ov or "<local>" in ov) and ("127." in ov or "<local>" in ov)
+
+    issues: list[str] = []
+    if not ls_ok:
+        issues.append(
+            f"缺少语言服务器 {ls_path}（常被卡巴斯基等杀软误隔离，请从隔离区恢复或重跑官方安装包，并将 resources\\bin 加入杀软排除项）"
+        )
+    if proxy_info.get("mode") not in ("proxy", "direct"):
+        issues.append("未检测到运行中的代理软件（请先启动 Clash Verge / v2rayN / NekoBox / Sing-box 等，或双击 配置代理.bat 手动指定端口）")
+    elif google_accounts.get("ok") is False or google_oauth.get("ok") is False:
+        issues.append("本地代理端口在线，但通过该代理无法访问 Google 登录服务器（请检查代理节点是否可用、切换美/日/新加坡等支持地区节点）")
+    if os.name == "nt" and not logged_in and not browser_ready:
+        issues.append(
+            "你尚未登录且未开启 Windows 系统代理/TUN：首次点击「使用 Google 账号登录」时系统浏览器可能打不开 Google 登录页（双击桌面 Antigravity 启动器会自动弹出「首次登录临时系统代理护航」，或直接在代理软件中打开【系统代理】/【TUN 模式】）"
+        )
+    if not loopback_bypass_ok:
+        issues.append("Windows 系统代理的跳过列表（ProxyOverride）未包含 localhost / 127.*，可能导致浏览器 OAuth 回调失败")
+    if os.name == "nt" and not proto_ok:
+        issues.append("未检测到 antigravity:// 协议注册（首次正常启动一次 Antigravity 会自动注册）")
+
+    return {
+        "loggedIn": logged_in,
+        "languageServerOk": ls_ok,
+        "languageServerPath": ls_path,
+        "proxy": proxy_info,
+        "googleAccounts": google_accounts,
+        "googleOAuth": google_oauth,
+        "systemProxyEnabled": inet["proxyEnable"],
+        "systemProxyServer": inet["proxyServer"],
+        "browserLoginReady": browser_ready,
+        "loopbackBypassOk": loopback_bypass_ok,
+        "protocolRegistered": proto_ok,
+        "protocolCommand": proto_cmd,
+        "issues": issues,
+        "readyForLogin": len(issues) == 0,
+    }
+
+
+def launch_via_launcher(root_dir: Path) -> bool:
+    """非阻塞通过多代理启动器拉起 Antigravity。"""
+    if os.name != "nt":
+        return False
+    ps1 = launcher_script_path()
+    if not ps1.is_file():
+        ps1 = root_dir / "tools" / "launcher" / LAUNCHER_SCRIPT_NAME
+    if not ps1.is_file():
+        return False
+    creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(
+        [_powershell_exe(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(ps1)],
+        creationflags=creationflags,
+        close_fds=True,
+    )
+    return True
+
+
 def launcher_status() -> dict[str, Any]:
     cfg = load_config()
     return {
@@ -504,4 +743,5 @@ def launcher_status() -> dict[str, Any]:
         "proxyMode": cfg.get("proxyMode", "auto"),
         "proxyUrl": cfg.get("proxyUrl", ""),
         "lastWorkingProxy": cfg.get("lastWorkingProxy", ""),
+        "tempSystemProxyActive": bool(cfg.get("tempSystemProxyBackup")),
     }

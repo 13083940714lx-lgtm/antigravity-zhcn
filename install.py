@@ -5,9 +5,10 @@ Antigravity 中文汉化 + 多代理自动启动安装器（Windows / macOS / Li
 
 用法:
     python install.py status [--json]
-    python install.py install [--close] [--no-launcher] [--proxy auto|direct|URL] [--app-dir DIR] [--asar FILE]
+    python install.py install [--close] [--launch] [--no-launcher] [--proxy auto|direct|URL] [--app-dir DIR] [--asar FILE]
     python install.py launcher [--proxy auto|direct|URL] [--uninstall]
     python install.py proxy [--probe] [--set auto|direct|URL] [--gui]
+    python install.py doctor [--json]
     python install.py build --out OUT.asar
     python install.py restore [--close] [--keep-launcher]
 
@@ -434,6 +435,21 @@ def cmd_install(args) -> int:
     )
     if launcher_res and launcher_res.get("supported"):
         _print_launcher_summary(launcher_res)
+
+    ls_ok, ls_path = launcher_mod.check_language_server(exe)
+    if not ls_ok and ls_path:
+        print(f"\n[警告] 未找到语言服务器 {ls_path}（可能被杀软误隔离），启动或登录会失败；请从杀软隔离区恢复或重跑官方安装包。")
+
+    if not launcher_mod.detect_logged_in():
+        print("\n[首次登录提示] 检测到本机尚未登录 Antigravity，安装完成后可直接走正常 Google 登录路径：")
+        print("  1. 确保你的代理软件已运行（推荐同时开启系统代理或 TUN 模式，便于默认浏览器打开 Google 登录页；")
+        print("     若未开系统代理，启动器会在首次启动时自动弹窗提供「临时开启系统代理协助登录」并在登录后恢复）")
+        print("  2. 直接双击桌面「Antigravity」图标 → 点击「使用 Google 账号登录」完成浏览器授权")
+        print("  3. 如登录遇阻，双击「登录诊断.bat」或运行 `python install.py doctor` 一键排查原因")
+
+    if getattr(args, "launch", False) and os.name == "nt":
+        if launcher_mod.launch_via_launcher(ROOT):
+            print("\n已通过多代理启动器拉起 Antigravity…")
     return 0
 
 
@@ -558,6 +574,43 @@ def cmd_proxy(args) -> int:
     return 0
 
 
+def cmd_doctor(args) -> int:
+    try:
+        _target_asar, exe = discover_installation(args.app_dir, args.asar)
+    except FileNotFoundError:
+        exe = None
+    report = launcher_mod.run_login_doctor(ROOT, exe)
+    if getattr(args, "json", False):
+        print(json.dumps(report, ensure_ascii=True))
+        return 0 if report["readyForLogin"] else 1
+
+    print("=== Antigravity 首次登录与代理链路诊断 ===")
+    print(f"1. 客户端与语言服务器 : {'正常' if report['languageServerOk'] else '异常（缺失 language_server）'} ({report['languageServerPath'] or '未找到 Antigravity'})")
+    print(f"2. 登录状态           : {'已登录' if report['loggedIn'] else '首次未登录（新装状态）'}")
+    px = report["proxy"]
+    px_desc = f"{px.get('mode')} | {px.get('primaryUrl') or '-'} [来源: {px.get('source')}]"
+    print(f"3. 代理自动探测       : {px_desc}")
+    ga = report["googleAccounts"]
+    go = report["googleOAuth"]
+    ga_txt = "跳过(纯SOCKS5)" if ga.get("skipped") else (f"通畅 ({ga.get('detail')}, {ga.get('ms')}ms)" if ga.get("ok") else f"不通 ({ga.get('detail')})")
+    go_txt = "跳过(纯SOCKS5)" if go.get("skipped") else (f"通畅 ({go.get('detail')}, {go.get('ms')}ms)" if go.get("ok") else f"不通 ({go.get('detail')})")
+    print(f"4. Google 登录页连通  : accounts.google.com -> {ga_txt}")
+    print(f"   Google OAuth 端点  : oauth2.googleapis.com -> {go_txt}")
+    if os.name == "nt":
+        sys_p = f"已开启 ({report['systemProxyServer']})" if report["systemProxyEnabled"] else "未开启"
+        print(f"5. 浏览器登录链路     : 系统代理={sys_p} | 浏览器可访Google={'是' if report['browserLoginReady'] else '否（首次登录时启动器将弹窗提供临时系统代理护航）'}")
+        print(f"6. Loopback 回调放行  : {'正常' if report['loopbackBypassOk'] else '异常（缺少 localhost/127.* 放行）'} | 协议注册={'正常' if report['protocolRegistered'] else '未注册'}")
+
+    if report["issues"]:
+        print("\n发现以下需要注意的项目：")
+        for i, item in enumerate(report["issues"], 1):
+            print(f"  {i}. {item}")
+        return 1
+
+    print("\n[通过] 登录与代理全链路就绪！直接双击桌面「Antigravity」图标即可正常登录与使用。")
+    return 0
+
+
 def state_dir() -> Path:
     """漏翻收集文件的目录（与 Electron 的 app.getPath('userData') 对齐）。"""
     if os.name == "nt":
@@ -581,6 +634,8 @@ def cmd_status(args) -> int:
     # 兼容尚未写入指纹的旧版已汉化客户端：只有明确存在不同指纹或尚未汉化时才标记 needsUpdate
     needs_update = (not localized) or (bool(installed_hash) and installed_hash != dict_hash)
     lstat = launcher_mod.launcher_status()
+    logged_in = launcher_mod.detect_logged_in()
+    ls_ok, _ls_path = launcher_mod.check_language_server(exe)
     missing_lines = 0
     if missing_file.exists():
         missing_lines = sum(1 for _ in missing_file.open("r", encoding="utf-8", errors="ignore"))
@@ -598,6 +653,8 @@ def cmd_status(args) -> int:
                 "backup": backup.exists(),
                 "dictEntries": len(dictionary),
                 "running": bool(running),
+                "loggedIn": bool(logged_in),
+                "languageServerOk": bool(ls_ok),
                 "missingFile": str(missing_file),
                 "missingLines": missing_lines,
                 "repo": GITHUB_REPO,
@@ -613,7 +670,9 @@ def cmd_status(args) -> int:
 
     print(f"安装 asar    : {target_asar}")
     print(f"可执行文件   : {exe}")
+    print(f"语言服务器   : {'正常' if ls_ok else '缺失（请检查杀软隔离区）'}")
     print(f"应用版本     : {app_ver}")
+    print(f"登录状态     : {'已登录' if logged_in else '首次未登录'}")
     print(f"已汉化       : {'是' if localized else '否（官方原版）'}")
     print(f"词典指纹     : 当前 {dict_hash} / 已装 {installed_hash or '旧版无指纹'}")
     print(f"需要同步     : {'是' if needs_update else '否'}")
@@ -666,10 +725,15 @@ def main(argv=None) -> int:
 
     p_install = sub.add_parser("install", parents=[common], help="安装/更新汉化（Windows 默认同时部署代理启动器与快捷方式）")
     p_install.add_argument("--close", action="store_true", help="自动关闭正在运行的 Antigravity")
+    p_install.add_argument("--launch", action="store_true", help="安装完成后立即通过代理启动器启动 Antigravity")
     p_install.add_argument("--block-auto-update", action="store_true", help="禁止后台静默下载官方更新")
     p_install.add_argument("--no-launcher", action="store_true", help="仅汉化，不部署/更新 Windows 代理启动器与快捷方式")
     p_install.add_argument("--proxy", default=None, help="指定代理：auto / direct / http://127.0.0.1:7897 / socks5://127.0.0.1:10808")
     p_install.set_defaults(func=cmd_install)
+
+    p_doctor = sub.add_parser("doctor", parents=[common], help="诊断首次 Google 登录、代理连通性、语言服务器与 OAuth 回调链路")
+    p_doctor.add_argument("--json", action="store_true", help="以 JSON 输出诊断结果")
+    p_doctor.set_defaults(func=cmd_doctor)
 
     p_launcher = sub.add_parser("launcher", parents=[common], help="单独部署、刷新或卸载 Windows 代理启动器与快捷方式")
     p_launcher.add_argument("--proxy", default=None, help="设置代理模式：auto / direct / 代理地址")

@@ -25,5 +25,16 @@ echo ============================================================
 echo   Antigravity 中文汉化 + 多代理自动启动（一键融合安装）
 echo ============================================================
 "%PY%" "%~dp0install.py" install --close
+if errorlevel 1 (
+    echo.
+    pause
+    exit /b 1
+)
 echo.
-pause
+set "LAUNCH=Y"
+set /p "LAUNCH=是否立即通过多代理启动器启动 Antigravity（首次用户将直接进入正常 Google 登录流程）？[Y/n]（直接回车启动）: "
+if /I not "%LAUNCH%"=="N" (
+    set "SCRIPT=%LOCALAPPDATA%\AntigravityProxyLauncher\Start-Antigravity.ps1"
+    if not exist "!SCRIPT!" set "SCRIPT=%~dp0tools\launcher\Start-Antigravity.ps1"
+    start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "!SCRIPT!"
+)

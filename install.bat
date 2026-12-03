@@ -25,5 +25,16 @@ echo ============================================================
 echo   Antigravity ZH-CN + Multi-Proxy Auto Launcher Installer
 echo ============================================================
 "%PY%" "%~dp0install.py" install --close
+if errorlevel 1 (
+    echo.
+    pause
+    exit /b 1
+)
 echo.
-pause
+set "LAUNCH=Y"
+set /p "LAUNCH=Launch Antigravity via the multi-proxy launcher now (ready for normal Google sign-in)? [Y/n]: "
+if /I not "%LAUNCH%"=="N" (
+    set "SCRIPT=%LOCALAPPDATA%\AntigravityProxyLauncher\Start-Antigravity.ps1"
+    if not exist "!SCRIPT!" set "SCRIPT=%~dp0tools\launcher\Start-Antigravity.ps1"
+    start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "!SCRIPT!"
+)

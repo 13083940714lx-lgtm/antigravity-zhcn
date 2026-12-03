@@ -15,7 +15,9 @@ param(
     [switch]$Configure,
     [switch]$SkipLocalize,
     [switch]$ForceLocalize,
-    [string]$Proxy = ''
+    [string]$Proxy = '',
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$PassThruArgs = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -65,16 +67,17 @@ function Show-Transient([string]$Message, [int]$Seconds = 3) {
 
 function Load-Config {
     $cfg = [ordered]@{
-        proxyMode        = 'auto'
-        proxyUrl         = ''
-        lastWorkingProxy = ''
-        proxyBypass      = 'localhost;127.0.0.1;[::1];<local>'
-        appPath          = ''
-        sourceDir        = ''
-        runtimeDir       = $RuntimeDir
-        pythonPath       = ''
-        autoLocalize     = $true
-        extraArgs        = @('--remote-debugging-port=0')
+        proxyMode              = 'auto'
+        proxyUrl               = ''
+        lastWorkingProxy       = ''
+        proxyBypass            = 'localhost;127.0.0.1;[::1];<local>'
+        appPath                = ''
+        sourceDir              = ''
+        runtimeDir             = $RuntimeDir
+        pythonPath             = ''
+        autoLocalize           = $true
+        extraArgs              = @('--remote-debugging-port=0')
+        tempSystemProxyBackup  = $null
     }
     if (Test-Path -LiteralPath $ConfigPath) {
         try {
@@ -778,7 +781,170 @@ function Invoke-SyncLocalization([string]$PythonExe, [string]$InstallPy, [string
     return ($code -eq 0)
 }
 
-function Start-AntigravityWithProxy([string]$AppPath, $ProxyRes, $Cfg) {
+function Test-AntigravityLoggedIn {
+    $userData = Join-Path $env:APPDATA 'Antigravity'
+    $credFile = Join-Path $userData 'credential-user-scope'
+    if (Test-Path -LiteralPath $credFile -PathType Leaf) {
+        try {
+            if ((Get-Item -LiteralPath $credFile).Length -gt 0) { return $true }
+        } catch { }
+    }
+    $storageFile = Join-Path $userData 'app_storage.json'
+    if (Test-Path -LiteralPath $storageFile -PathType Leaf) {
+        try {
+            $raw = [System.IO.File]::ReadAllText($storageFile, [System.Text.Encoding]::UTF8)
+            $obj = $raw | ConvertFrom-Json
+            $prop = $obj.PSObject.Properties['agy.onboarding.lastLoginUsername']
+            if ($prop -and $prop.Value -and ([string]$prop.Value).Trim()) {
+                return $true
+            }
+        } catch { }
+    }
+    return $false
+}
+
+function Test-LanguageServerPresent([string]$AppPath) {
+    if (-not $AppPath) { return $false }
+    $ls = Join-Path (Split-Path -Parent $AppPath) 'resources\bin\language_server.exe'
+    return (Test-Path -LiteralPath $ls -PathType Leaf)
+}
+
+function Get-SystemProxyEnabled {
+    try {
+        $inet = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction Stop
+        return ($inet.ProxyEnable -eq 1 -and -not [string]::IsNullOrWhiteSpace([string]$inet.ProxyServer))
+    } catch {
+        return $false
+    }
+}
+
+function Notify-WinInetProxyChanged {
+    try {
+        if (-not ('AgyWinInet' -as [type])) {
+            Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class AgyWinInet {
+    [DllImport("wininet.dll", SetLastError = true)]
+    public static extern bool InternetSetOption(IntPtr hInternet, int dwOption, IntPtr lpBuffer, int dwBufferLength);
+}
+"@ -ErrorAction Stop
+        }
+        [void][AgyWinInet]::InternetSetOption([IntPtr]::Zero, 39, [IntPtr]::Zero, 0)
+        [void][AgyWinInet]::InternetSetOption([IntPtr]::Zero, 37, [IntPtr]::Zero, 0)
+    } catch { }
+}
+
+function Enable-TempSystemProxyForLogin($Cfg, [string]$ProxyHostPort) {
+    $regPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+    try {
+        $inet = Get-ItemProperty -LiteralPath $regPath -ErrorAction Stop
+        if ($null -eq $Cfg.tempSystemProxyBackup) {
+            $Cfg.tempSystemProxyBackup = [ordered]@{
+                proxyEnable   = if ($null -ne $inet.ProxyEnable) { [int]$inet.ProxyEnable } else { 0 }
+                proxyServer   = if ($null -ne $inet.ProxyServer) { [string]$inet.ProxyServer } else { '' }
+                proxyOverride = if ($null -ne $inet.ProxyOverride) { [string]$inet.ProxyOverride } else { '' }
+            }
+            Save-Config $Cfg
+        }
+        $override = '<local>;localhost;127.*;[::1];10.*;172.16.*;192.168.*'
+        Set-ItemProperty -LiteralPath $regPath -Name 'ProxyEnable' -Value 1 -Type DWord
+        Set-ItemProperty -LiteralPath $regPath -Name 'ProxyServer' -Value $ProxyHostPort -Type String
+        Set-ItemProperty -LiteralPath $regPath -Name 'ProxyOverride' -Value $override -Type String
+        Notify-WinInetProxyChanged
+        Write-Log "enabled temporary system proxy for first-time Google login: $ProxyHostPort"
+        return $true
+    } catch {
+        Write-Log "failed to enable temp system proxy: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Restore-TempSystemProxy($Cfg) {
+    if ($null -eq $Cfg.tempSystemProxyBackup) { return $false }
+    $regPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+    try {
+        $bak = $Cfg.tempSystemProxyBackup
+        Set-ItemProperty -LiteralPath $regPath -Name 'ProxyEnable' -Value ([int]$bak.proxyEnable) -Type DWord
+        Set-ItemProperty -LiteralPath $regPath -Name 'ProxyServer' -Value ([string]$bak.proxyServer) -Type String
+        if ([string]$bak.proxyOverride) {
+            Set-ItemProperty -LiteralPath $regPath -Name 'ProxyOverride' -Value ([string]$bak.proxyOverride) -Type String
+        }
+        Notify-WinInetProxyChanged
+        $Cfg.tempSystemProxyBackup = $null
+        Save-Config $Cfg
+        Write-Log 'restored original Windows system proxy after successful login'
+        return $true
+    } catch {
+        Write-Log "failed to restore temp system proxy: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Test-GoogleReachable([string]$ProxyUrl = '', [int]$TimeoutMs = 2500) {
+    try {
+        $req = [System.Net.HttpWebRequest]::Create('https://accounts.google.com/generate_204')
+        $req.Method = 'HEAD'
+        $req.Timeout = $TimeoutMs
+        $req.ReadWriteTimeout = $TimeoutMs
+        $req.AllowAutoRedirect = $false
+        if ($ProxyUrl) {
+            if ($ProxyUrl -match '^(?i)socks') {
+                # .NET Framework HttpWebRequest 不支持 socks 代理，跳过以免误判
+                return $null
+            }
+            $req.Proxy = New-Object System.Net.WebProxy($ProxyUrl)
+        } else {
+            $req.Proxy = [System.Net.GlobalProxySelection]::GetEmptyWebProxy()
+        }
+        $resp = $req.GetResponse()
+        try {
+            $code = [int]$resp.StatusCode
+            return ($code -ge 200 -and $code -lt 400)
+        } finally {
+            $resp.Close()
+        }
+    } catch [System.Net.WebException] {
+        if ($_.Exception.Response) {
+            $code = [int]$_.Exception.Response.StatusCode
+            $_.Exception.Response.Close()
+            return ($code -ge 200 -and $code -lt 400)
+        }
+        return $false
+    } catch {
+        return $false
+    }
+}
+
+function Ensure-FirstLoginBrowserProxy($Cfg, $ProxyRes) {
+    # 仅在首次未登录 + 命中本地 HTTP 代理 + 系统代理未开启 + 非 TUN 时触发浏览器登录护航
+    if ($ProxyRes.mode -ne 'proxy' -or -not $ProxyRes.httpUrl) { return }
+    if ($ProxyRes.source -eq 'system-proxy' -or $ProxyRes.source -eq 'system-pac') { return }
+    if (Get-SystemProxyEnabled) { return }
+    if (Find-ActiveTunAdapter) { return }
+
+    # 若直连就能打开 accounts.google.com（如软路由透明代理），无需干预
+    if ((Test-GoogleReachable '' 1500) -eq $true) { return }
+
+    $parsed = Parse-ProxyUri $ProxyRes.httpUrl
+    if (-not $parsed) { return }
+    $hostPort = if ($parsed.Host -match ':') { "[$($parsed.Host)]:$($parsed.Port)" } else { "$($parsed.Host):$($parsed.Port)" }
+
+    $enableIt = Show-YesNo (
+        "检测到这是首次登录 Antigravity，且当前未开启 Windows 系统代理。`r`n`r`n" +
+        "Antigravity 登录时会调用系统默认浏览器打开 Google 登录页（accounts.google.com）；" +
+        "如果浏览器未走代理，登录页会超时打不开。`r`n`r`n" +
+        "是否临时开启系统代理（$hostPort，自动放行 localhost 回调）以协助完成 Google 登录？`r`n" +
+        "• 点击【是】：临时开启系统代理并启动登录（登录成功后下次启动会自动恢复原设置）`r`n" +
+        "• 点击【否】：不改系统代理，直接启动（适用于浏览器已配代理插件或手动切代理）"
+    ) 'Antigravity 首次登录护航'
+
+    if ($enableIt) {
+        [void](Enable-TempSystemProxyForLogin $Cfg $hostPort)
+    }
+}
+
+function Start-AntigravityWithProxy([string]$AppPath, $ProxyRes, $Cfg, [string[]]$ExtraPassThru = @()) {
     Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
     $bypass = if ($Cfg.proxyBypass) { [string]$Cfg.proxyBypass } else { 'localhost;127.0.0.1;[::1];<local>' }
     $noProxy = 'localhost,127.0.0.1,::1'
@@ -788,19 +954,22 @@ function Start-AntigravityWithProxy([string]$AppPath, $ProxyRes, $Cfg) {
         if ($ProxyRes.httpUrl) {
             $env:HTTP_PROXY = $ProxyRes.httpUrl
             $env:HTTPS_PROXY = $ProxyRes.httpUrl
-            $env:ALL_PROXY = if ($ProxyRes.socksUrl) { $ProxyRes.socksUrl } else { $ProxyRes.httpUrl }
+            $env:http_proxy = $ProxyRes.httpUrl
+            $env:https_proxy = $ProxyRes.httpUrl
+            $allUrl = if ($ProxyRes.socksUrl) { $ProxyRes.socksUrl } else { $ProxyRes.httpUrl }
+            $env:ALL_PROXY = $allUrl
+            $env:all_proxy = $allUrl
         } else {
-            Remove-Item Env:HTTP_PROXY -ErrorAction SilentlyContinue
-            Remove-Item Env:HTTPS_PROXY -ErrorAction SilentlyContinue
+            Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY, Env:http_proxy, Env:https_proxy -ErrorAction SilentlyContinue
             $env:ALL_PROXY = $ProxyRes.socksUrl
+            $env:all_proxy = $ProxyRes.socksUrl
         }
         $env:NO_PROXY = $noProxy
+        $env:no_proxy = $noProxy
         $argList.Add("--proxy-server=$($ProxyRes.primaryUrl)")
         $argList.Add("--proxy-bypass-list=$bypass")
     } else {
-        Remove-Item Env:HTTP_PROXY -ErrorAction SilentlyContinue
-        Remove-Item Env:HTTPS_PROXY -ErrorAction SilentlyContinue
-        Remove-Item Env:ALL_PROXY -ErrorAction SilentlyContinue
+        Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY, Env:ALL_PROXY, Env:http_proxy, Env:https_proxy, Env:all_proxy -ErrorAction SilentlyContinue
     }
 
     if ($Cfg.extraArgs) {
@@ -809,6 +978,12 @@ function Start-AntigravityWithProxy([string]$AppPath, $ProxyRes, $Cfg) {
         }
     } else {
         $argList.Add('--remote-debugging-port=0')
+    }
+
+    if ($ExtraPassThru) {
+        foreach ($a in $ExtraPassThru) {
+            if ($null -ne $a -and $a -ne '') { $argList.Add([string]$a) }
+        }
     }
 
     Start-Process -FilePath $AppPath -WorkingDirectory (Split-Path -Parent $AppPath) -ArgumentList $argList.ToArray()
@@ -870,15 +1045,19 @@ try {
         $locState = Get-LocalizationState $python $installPy
         $mainProc = if ($appPath) { Get-MainAntigravityProcess $appPath } else { $null }
         $report = [ordered]@{
-            appPath      = if ($appPath) { $appPath } else { '' }
-            installPy    = if ($installPy) { $installPy } else { '' }
-            python       = if ($python) { $python } else { '' }
-            configPath   = $ConfigPath
-            proxyMode    = $cfg.proxyMode
-            proxy        = $proxyRes
-            runningPid   = if ($mainProc) { [int]$mainProc.ProcessId } else { 0 }
-            runningArgs  = if ($mainProc) { [string]$mainProc.CommandLine } else { '' }
-            localization = $locState
+            appPath               = if ($appPath) { $appPath } else { '' }
+            installPy             = if ($installPy) { $installPy } else { '' }
+            python                = if ($python) { $python } else { '' }
+            configPath            = $ConfigPath
+            proxyMode             = $cfg.proxyMode
+            proxy                 = $proxyRes
+            loggedIn              = Test-AntigravityLoggedIn
+            languageServerOk      = Test-LanguageServerPresent $appPath
+            systemProxyEnabled    = Get-SystemProxyEnabled
+            tempSystemProxyActive = ($null -ne $cfg.tempSystemProxyBackup)
+            runningPid            = if ($mainProc) { [int]$mainProc.ProcessId } else { 0 }
+            runningArgs           = if ($mainProc) { [string]$mainProc.CommandLine } else { '' }
+            localization          = $locState
         }
         Write-Output ($report | ConvertTo-Json -Depth 6)
         exit 0
@@ -886,6 +1065,28 @@ try {
 
     if (-not $appPath) {
         throw "未找到 Antigravity 安装目录（请先安装 Google Antigravity 桌面版）。"
+    }
+
+    # 检查登录状态：如果上次为首次登录临时开了系统代理，现已登录成功则自动无损还原
+    $isLoggedIn = Test-AntigravityLoggedIn
+    if ($isLoggedIn -and $null -ne $cfg.tempSystemProxyBackup) {
+        [void](Restore-TempSystemProxy $cfg)
+    }
+
+    # 检测是否由 antigravity:// OAuth 深链回调触发（走零延迟快速通道，绝不阻塞登录回调）
+    $isDeepLink = $false
+    if ($PassThruArgs) {
+        foreach ($a in $PassThruArgs) {
+            if ($a -match '^(?i)antigravity://') { $isDeepLink = $true; break }
+        }
+    }
+    if ($isDeepLink) {
+        $existingForDeepLink = Get-MainAntigravityProcess $appPath
+        if ($existingForDeepLink) {
+            Write-Log 'deep-link callback forwarded immediately to running instance'
+            Start-Process -FilePath $appPath -WorkingDirectory (Split-Path -Parent $appPath) -ArgumentList $PassThruArgs
+            exit 0
+        }
     }
 
     # --- 1. 多代理自动探测 + 交互兜底 ---
@@ -955,13 +1156,13 @@ try {
     }
     Write-Log ("proxy resolved: mode={0} source={1} primary={2} detail={3}" -f $proxyRes.mode, $proxyRes.source, $proxyRes.primaryUrl, $proxyRes.detail)
 
-    # --- 2. 检查汉化状态 ---
+    # --- 2. 检查汉化状态（深链 OAuth 回调时优先保证秒开不阻塞） ---
     $needLoc = $false
     $locReason = ''
     $force = ($ForceLocalize -or ($env:AGY_ZH_FORCE -eq '1'))
     $autoLoc = ($null -eq $cfg.autoLocalize -or [bool]$cfg.autoLocalize)
 
-    if (-not $SkipLocalize -and $autoLoc -and $installPy -and $python) {
+    if (-not $isDeepLink -and -not $SkipLocalize -and $autoLoc -and $installPy -and $python) {
         $state = Get-LocalizationState $python $installPy
         if ($state) {
             Write-Log ("status: app={0} localized={1} needsUpdate={2} dict={3}" -f $state.appVersion, $state.localized, $state.needsUpdate, $state.dictEntries)
@@ -976,7 +1177,7 @@ try {
                 $locReason = 'dictionary/patch fingerprint changed'
             }
         }
-    } elseif (-not $SkipLocalize -and $autoLoc) {
+    } elseif (-not $isDeepLink -and -not $SkipLocalize -and $autoLoc) {
         Write-Log ("skip localization: installPy='{0}' python='{1}'" -f $installPy, $python)
     }
 
@@ -988,7 +1189,11 @@ try {
 
         if (-not $needLoc -and -not $needProxyRestart) {
             Write-Log "Antigravity already running (pid=$($mainProc.ProcessId)), bringing window to front"
-            Start-Process -FilePath $appPath -WorkingDirectory (Split-Path -Parent $appPath)
+            if ($PassThruArgs -and $PassThruArgs.Count -gt 0) {
+                Start-Process -FilePath $appPath -WorkingDirectory (Split-Path -Parent $appPath) -ArgumentList $PassThruArgs
+            } else {
+                Start-Process -FilePath $appPath -WorkingDirectory (Split-Path -Parent $appPath)
+            }
             exit 0
         }
 
@@ -1000,7 +1205,11 @@ try {
         $restartNow = Show-YesNo "Antigravity 正在运行，需要重启以$whyText。`r`n`r`n点击【是】：关闭当前实例并自动完成同步后重启`r`n点击【否】：保持现状并直接打开当前窗口"
         if (-not $restartNow) {
             Write-Log 'user chose to keep running instance'
-            Start-Process -FilePath $appPath -WorkingDirectory (Split-Path -Parent $appPath)
+            if ($PassThruArgs -and $PassThruArgs.Count -gt 0) {
+                Start-Process -FilePath $appPath -WorkingDirectory (Split-Path -Parent $appPath) -ArgumentList $PassThruArgs
+            } else {
+                Start-Process -FilePath $appPath -WorkingDirectory (Split-Path -Parent $appPath)
+            }
             exit 0
         }
 
@@ -1009,13 +1218,19 @@ try {
         Start-Sleep -Milliseconds 900
     }
 
-    # --- 4. 执行汉化同步（如需要） ---
+    # --- 4. 首次登录浏览器代理护航（仅在刚下载未登录且未开系统代理/TUN 时询问） ---
+    if (-not $isLoggedIn -and -not $isDeepLink) {
+        Write-Log 'first-time login state detected, verifying browser proxy readiness'
+        Ensure-FirstLoginBrowserProxy $cfg $proxyRes
+    }
+
+    # --- 5. 执行汉化同步（如需要） ---
     if ($needLoc -and $python -and $installPy) {
         [void](Invoke-SyncLocalization $python $installPy $locReason)
     }
 
-    # --- 5. 带代理启动 Antigravity ---
-    Start-AntigravityWithProxy $appPath $proxyRes $cfg
+    # --- 6. 带代理启动 Antigravity ---
+    Start-AntigravityWithProxy $appPath $proxyRes $cfg $PassThruArgs
 } catch {
     Write-Log "ERROR: $($_.Exception.Message)"
     Show-Message $_.Exception.Message

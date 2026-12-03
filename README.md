@@ -50,24 +50,26 @@
 
 > Agent 只需要 Python；汉化只改本地界面文案，启动器只读取本机代理配置，不改账号逻辑、不上传任何数据。
 
-### 方式二：双击脚本（Windows，零配置推荐）
+### 方式二：双击脚本（Windows，零配置推荐，支持刚下载全新用户）
 
-1. 下载最新 [Release 压缩包](https://github.com/13083940714lx-lgtm/antigravity-zhcn/releases/latest) 并解压
-2. 双击 `一键汉化.bat`（自动关闭客户端 → 完成汉化 → 部署自包含启动器 → 接管桌面/开始菜单的 `Antigravity` 快捷方式）
-3. 以后**直接双击桌面 `Antigravity` 图标**即可自动识别你当前使用的代理软件并保持中文界面（即使删除解压目录也照常工作）
-4. 如需手动指定代理端口或切回自动探测，双击 `配置代理.bat`
+1. 先从官方渠道安装好 Google Antigravity 桌面版（**无需先登录**，刚装好直接下一步即可）
+2. 启动你自己的代理软件（Clash Verge / Mihomo / v2rayN / NekoBox / Sing-box / Hiddify / Shadowsocks / TUN 等均可）
+3. 下载最新 [Release 压缩包](https://github.com/13083940714lx-lgtm/antigravity-zhcn/releases/latest) 并解压，双击 **`一键汉化.bat`**（自动关闭无代理进程 → 汉化 → 部署自包含启动器 → 接管桌面/开始菜单 `Antigravity` 快捷方式）
+4. 安装结束按 **回车** 立即带代理启动 Antigravity，直接点「使用 Google 账号登录」走正常登录流程即可使用（如果系统未开系统代理导致浏览器打不开 Google 登录页，启动器会自动弹窗提供**一键临时系统代理护航**，登录完成后自动还原原设置）
+5. 以后直接双击桌面 **`Antigravity`** 即可自动走代理并保持中文（删掉解压包也照常工作）；需要改代理双击 `配置代理.bat`，首次登录若遇网络问题双击 `登录诊断.bat`
 
 ### 方式三：命令行（任意平台）
 
 ```bash
-python install.py status             # 查看版本、词条数、词典指纹、启动器与代理状态
-python install.py install --close    # 一键汉化 + 部署多代理启动器与快捷方式（Windows）
+python install.py status                     # 查看版本、登录态、词典指纹、启动器与代理状态
+python install.py install --close --launch   # 一键汉化 + 部署多代理启动器与快捷方式并启动（Windows）
 python install.py install --no-launcher --close  # 仅安装汉化，不改快捷方式
-python install.py launcher           # 单独部署/刷新代理启动器与快捷方式（不重打 asar）
-python install.py proxy --probe      # 探测本机当前可用的代理软件、端口与协议
-python install.py proxy --gui        # 打开 Windows 图形代理配置窗口
-python install.py proxy --set auto   # 切换代理模式：auto | direct | http://127.0.0.1:7897 | socks5://127.0.0.1:10808
-python install.py restore --close    # 无损还原官方英文原版与原始快捷方式（加 --keep-launcher 可保留代理启动）
+python install.py doctor                     # 6 项登录与代理全链路诊断（实测 accounts.google.com / oauth2）
+python install.py launcher                   # 单独部署/刷新代理启动器与快捷方式（不重打 asar）
+python install.py proxy --probe              # 探测本机当前可用的代理软件、端口与协议
+python install.py proxy --gui                # 打开 Windows 图形代理配置窗口
+python install.py proxy --set auto           # 切换代理模式：auto | direct | http://127.0.0.1:7897 | socks5://127.0.0.1:10808
+python install.py restore --close            # 无损还原官方英文原版与原始快捷方式（加 --keep-launcher 可保留代理启动）
 ```
 
 安装前自动备份 `resources/app.asar.original.bak` 与原快捷方式 `shortcuts.backup.json`，`restore` 一键无损还原，可反复执行。
@@ -103,7 +105,11 @@ python install.py restore --close    # 无损还原官方英文原版与原始�
 3. **托盘无感唤起与安全重启**：
    - 客户端已在运行且无需更新 → 原生唤起后台/托盘窗口，零打扰
    - 客户端已在运行但需同步汉化或补挂代理 → 询问是否关闭并自动同步重启，不强制打断对话
-4. **带正确协议参数启动**：自动写入 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` 与 `--proxy-server` / `--proxy-bypass-list`
+4. **带正确协议参数启动与首次登录护航**：
+   - 同时注入大小写代理环境变量（`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` 及小写）并放行 `localhost;127.0.0.1;[::1];<local>`，确保 `language_server` 访问 Google API 走代理、本地 OAuth 回调直连不被劫持
+   - `antigravity://` 深链 OAuth 回调走零延迟快速通道，绝不弹窗阻塞授权回跳
+   - 刚下载未登录的新用户若未开系统代理/TUN，启动器会主动提醒并提供「临时开启系统代理协助系统浏览器完成 Google 登录」一键按钮（自动备份原设置，登录成功后下次启动自动无损还原）
+   - 若首次登录遇到超时或异常，双击 `登录诊断.bat`（或运行 `python install.py doctor`）3 秒检查语言服务器、`accounts.google.com` / `oauth2.googleapis.com` 连通性、浏览器系统代理与 Loopback 放行
 
 日志文件位于 `%LOCALAPPDATA%\AntigravityProxyLauncher\launcher.log`；临时强制重打一次汉化可设 `AGY_ZH_FORCE=1`；随时修改代理可双击 `配置代理.bat` 或运行 `python install.py proxy --gui`。
 
@@ -190,10 +196,11 @@ python install.py install --block-auto-update
 
 ```
 antigravity-zhcn/
-├─ install.py                           主安装器：status / install / launcher / proxy / restore / build
-├─ launcher.py                          多代理启动器部署、快捷方式备份/接管/还原、跨平台代理探测
-├─ 一键汉化.bat / install.bat           Windows 一键融合安装（汉化 + 多代理启动器 + 快捷方式）
+├─ install.py                           主安装器：status / install / launcher / proxy / doctor / restore / build
+├─ launcher.py                          多代理启动器部署、快捷方式备份/接管/还原、首次登录全链路诊断
+├─ 一键汉化.bat / install.bat           Windows 一键融合安装（装完按回车即走代理启动登录）
 ├─ 配置代理.bat / proxy-config.bat      Windows 图形代理配置 / 恢复自动探测
+├─ 登录诊断.bat / login-doctor.bat      Windows 首次 Google 登录与代理 6 项体检
 ├─ 还原英文.bat / restore.bat           Windows 一键还原官方英文原版与原始快捷方式
 ├─ assets/
 │  ├─ dict.json                         主词典 8190 条

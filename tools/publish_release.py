@@ -23,9 +23,11 @@ INCLUDE = [
     "install.bat",
     "restore.bat",
     "proxy-config.bat",
+    "login-doctor.bat",
     "一键汉化.bat",
     "还原英文.bat",
     "配置代理.bat",
+    "登录诊断.bat",
     "README.md",
     "README_EN.md",
     "LICENSE",
@@ -78,15 +80,21 @@ def notes(version: str) -> str:
 - **多代理软件零配置兼容**：支持 Windows 系统代理 / PAC、`AGY_PROXY`/`HTTPS_PROXY` 环境变量、代理进程端口反查、主流端口协议握手嗅探（HTTP `CONNECT` + SOCKS5），以及 TUN 虚拟网卡自动识别；兼容 Clash Verge Rev、Mihomo、FlClash、v2rayN、Xray、NekoBox/NekoRay、Sing-box、Hiddify、Karing、v2rayA、Shadowsocks 等各类代理工具
 - **双击即走代理 + 自动保持汉化**：安装时将汉化运行期副本同步至 `%LOCALAPPDATA%\\AntigravityProxyLauncher\\runtime`（删掉下载解压包也照样可用），备份并接管桌面/开始菜单/任务栏的 `Antigravity.lnk`；每次双击自动检查官方更新与词典指纹，必要时静默重打补丁；客户端已在运行时原生唤起窗口不打扰
 - **图形化代理配置兜底**：未检测到代理时自动弹窗支持「重新自动探测 / 手动填写任意端口 / 直连或 TUN 启动」；也可随时双击 `配置代理.bat` 或运行 `python install.py proxy --gui` 调整
+- **刚下载新用户首次登录全链路护航**：
+  - 安装完成后直接回车即可带代理拉起 Antigravity 进入正常 Google 登录流程，不改动任何账号与 OAuth 逻辑
+  - 首次未登录且仅开启本地代理端口（未开系统代理/TUN）时，启动器自动提示并支持「临时开启系统代理协助系统浏览器打开 `accounts.google.com`（自动放行 `localhost` 回调，登录成功后下次启动自动无损恢复原设置）」
+  - 双大小写代理环境变量同步注入（`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` + 小写）与 `antigravity://` 深链零延迟快速通道，保障 OAuth 回调与 `language_server` 稳定换票
+  - 新增 `登录诊断.bat` / `python install.py doctor`，3 秒体检语言服务器、代理协议、Google OAuth 端点连通性、浏览器系统代理与 Loopback 放行
 - **词库 {count} 条 + 适配 Antigravity {version}**：新增词典指纹校验、修复 Windows 批处理编码问题、支持 `restore` 一键无损还原原版英文与原版快捷方式
 
 ### 常用命令
 
 ```bash
-python install.py install --close    # 汉化 + 自动代理启动器一键安装
-python install.py proxy --probe      # 查看当前自动探测到的代理软件与协议
-python install.py proxy --gui        # 打开代理配置窗口（或双击 配置代理.bat）
-python install.py restore --close    # 一键还原官方英文原版与原始快捷方式
+python install.py install --close --launch  # 汉化 + 自动代理启动器一键安装并直接启动
+python install.py doctor                    # 诊断首次登录与 Google / OAuth 代理全链路
+python install.py proxy --probe             # 查看当前自动探测到的代理软件与协议
+python install.py proxy --gui               # 打开代理配置窗口（或双击 配置代理.bat）
+python install.py restore --close           # 一键还原官方英文原版与原始快捷方式
 ```
 
 ### 鸣谢（词库与引擎来自这些 MIT 项目）
@@ -116,6 +124,7 @@ def main() -> int:
     parser.add_argument("--version", required=True)
     parser.add_argument("--zip-only", action="store_true")
     parser.add_argument("--update-notes", action="store_true", help="只刷新已有 Release 的说明正文")
+    parser.add_argument("--replace-asset", action="store_true", help="同名压缩包已存在时先删旧资产再上传，并同步刷新正文")
     args = parser.parse_args()
 
     tag = f"v{args.version}"
@@ -159,6 +168,12 @@ def main() -> int:
             raise SystemExit(f"create release failed: {exc.code} {detail}")
 
     upload_url = release["upload_url"].split("{")[0]
+    if args.replace_asset:
+        api("PATCH", f"https://api.github.com/repos/{SLUG}/releases/{release['id']}", {"body": notes(args.version)})
+        for existing in release.get("assets", []):
+            if existing.get("name") == zip_path.name:
+                api("DELETE", f"https://api.github.com/repos/{SLUG}/releases/assets/{existing['id']}")
+                print("old asset deleted:", existing["id"])
     try:
         status, asset = api(
             "POST",

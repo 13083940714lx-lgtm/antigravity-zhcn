@@ -54,24 +54,26 @@ Notes: do not delete resources\app.asar.original.bak (the original backup); do n
 
 > The agent only needs Python. Localization changes UI strings on disk only, and the launcher only inspects local proxy settings — no account logic, no data upload.
 
-### Option 2: Double-click (Windows, recommended)
+### Option 2: Double-click (Windows, recommended — works right after fresh install)
 
-1. Download and unzip the latest [Release archive](https://github.com/13083940714lx-lgtm/antigravity-zhcn/releases/latest)
-2. Double-click `install.bat` (or `一键汉化.bat`) — automatically patches the UI, deploys the self-contained launcher runtime, and configures your `Antigravity` shortcuts
-3. From now on, simply **double-click `Antigravity` on your Desktop / Start Menu** to launch through whatever proxy client you run and stay localized automatically
-4. Double-click `proxy-config.bat` (`配置代理.bat`) anytime to pick a fixed proxy, switch to direct/TUN, or return to auto-detection
+1. Install Google Antigravity desktop from the official site (**no need to sign in first**)
+2. Start your proxy tool (Clash Verge, Mihomo, v2rayN, NekoBox, Sing-box, Hiddify, Shadowsocks, TUN, etc.)
+3. Download and unzip the latest [Release archive](https://github.com/13083940714lx-lgtm/antigravity-zhcn/releases/latest), then double-click `install.bat` (or `一键汉化.bat`)
+4. Press **Enter** when installation finishes to launch Antigravity through your proxy and sign in with Google normally (if Windows system proxy/TUN is off so your browser can't reach Google, the launcher offers one-click temporary system-proxy assist and restores your original settings automatically after login)
+5. From then on, just double-click `Antigravity` on your Desktop / Start Menu; use `proxy-config.bat` (`配置代理.bat`) to adjust proxy settings or `login-doctor.bat` (`登录诊断.bat`) to diagnose login/network issues
 
 ### Option 3: Command line (any platform)
 
 ```bash
-python install.py status             # versions, dictionary size, fingerprint, launcher & proxy state
-python install.py install --close    # localize + install Windows multi-proxy launcher & shortcuts
+python install.py status                      # versions, login state, fingerprint, launcher & proxy state
+python install.py install --close --launch    # localize + install Windows multi-proxy launcher & launch
 python install.py install --no-launcher --close  # localization only
-python install.py launcher           # deploy/refresh launcher & shortcuts without repacking asar
-python install.py proxy --probe      # probe active proxy clients, ports and protocols
-python install.py proxy --gui        # open Windows proxy config dialog
-python install.py proxy --set auto   # set proxy mode: auto | direct | http://127.0.0.1:7897 | socks5://127.0.0.1:10808
-python install.py restore --close    # restore original English build & original shortcuts (--keep-launcher to keep proxy launch)
+python install.py doctor                      # 6-point check for Google login, OAuth endpoints, proxy & language_server
+python install.py launcher                    # deploy/refresh launcher & shortcuts without repacking asar
+python install.py proxy --probe               # probe active proxy clients, ports and protocols
+python install.py proxy --gui                 # open Windows proxy config dialog
+python install.py proxy --set auto            # set proxy mode: auto | direct | http://127.0.0.1:7897 | socks5://127.0.0.1:10808
+python install.py restore --close             # restore original English build & original shortcuts (--keep-launcher to keep proxy launch)
 ```
 
 Both `resources/app.asar.original.bak` and `shortcuts.backup.json` are backed up automatically, so `restore` is completely lossless and repeatable.
@@ -107,7 +109,11 @@ The bundled Windows launcher (`tools/launcher/Start-Antigravity.ps1`, automatica
    - **L6 Active TUN/VPN adapter detection + GUI fallback dialog** — launches directly when a TUN interface is up, or opens a lightweight dialog to retry detection, enter any custom `host:port`, or choose direct/TUN launch
 2. **Automatic localization sync**: runs the self-contained runtime (`%LOCALAPPDATA%\AntigravityProxyLauncher\runtime\install.py status --json`, so deleting the extracted download folder won't break auto-sync). Automatically re-patches after official updates or dictionary changes; skips immediately when already up to date.
 3. **Seamless tray wake-up**: if Antigravity is already running and up to date, focuses/wakes the existing window without interruption; prompts before restarting when a localization sync or proxy change is needed.
-4. **Protocol-accurate launch**: sets `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` and `--proxy-server` / `--proxy-bypass-list`.
+4. **Protocol-accurate launch & first-time Google login support**:
+   - Injects both upper- and lower-case proxy env vars (`HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY` and lowercase) with loopback bypass (`localhost;127.0.0.1;[::1];<local>`) so `language_server` uses the proxy for Google APIs while OAuth loopback callbacks never get intercepted
+   - Zero-delay fast path for `antigravity://` deep-link OAuth callbacks
+   - For fresh users who have not signed in yet and don't have Windows system proxy/TUN enabled, prompts to temporarily enable Windows system proxy (with loopback bypass) so the default browser can complete Google sign-in, then automatically restores the original settings once signed in
+   - Run `login-doctor.bat` (`登录诊断.bat`) or `python install.py doctor` for a 6-point check covering `language_server`, `accounts.google.com`, `oauth2.googleapis.com`, browser proxy readiness, loopback bypass and protocol registration
 
 Logs live at `%LOCALAPPDATA%\AntigravityProxyLauncher\launcher.log`; set `AGY_ZH_FORCE=1` to force a reinstall; double-click `proxy-config.bat` (`配置代理.bat`) anytime to change proxy settings.
 
@@ -199,10 +205,11 @@ be handled as regex rules in `ENGINE_EXTRA` inside `install.py`.
 
 ```
 antigravity-zhcn/
-├─ install.py                           main installer: status / install / launcher / proxy / restore / build
-├─ launcher.py                          multi-proxy launcher deployment, shortcut backup/restore & cross-platform probe
-├─ install.bat / 一键汉化.bat            one-click install (Windows: localization + proxy launcher + shortcuts)
+├─ install.py                           main installer: status / install / launcher / proxy / doctor / restore / build
+├─ launcher.py                          multi-proxy launcher deployment, shortcut backup/restore & first-login doctor
+├─ install.bat / 一键汉化.bat            one-click install (Windows: press Enter after install to launch into sign-in)
 ├─ proxy-config.bat / 配置代理.bat       GUI proxy configuration (Windows)
+├─ login-doctor.bat / 登录诊断.bat       6-point Google sign-in & proxy diagnostics (Windows)
 ├─ restore.bat / 还原英文.bat            one-click restore (Windows: original English build & shortcuts)
 ├─ assets/
 │  ├─ dict.json                         8,190-entry main dictionary
