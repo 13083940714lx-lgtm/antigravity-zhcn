@@ -445,7 +445,7 @@ def cmd_install(args) -> int:
         print("  1. 确保你的代理软件已运行（推荐同时开启系统代理或 TUN 模式，便于默认浏览器打开 Google 登录页；")
         print("     若未开系统代理，启动器会在首次启动时自动弹窗提供「临时开启系统代理协助登录」并在登录后恢复）")
         print("  2. 直接双击桌面「Antigravity」图标 → 点击「使用 Google 账号登录」完成浏览器授权")
-        print("  3. 如登录遇阻，双击「登录诊断.bat」或运行 `python install.py doctor` 一键排查原因")
+        print("  3. 如登录遇阻，双击「工具箱-配置代理与还原.bat」选择【2】或运行 `python install.py doctor` 一键排查")
 
     if getattr(args, "launch", False) and os.name == "nt":
         if launcher_mod.launch_via_launcher(ROOT):

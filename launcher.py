@@ -684,7 +684,7 @@ def run_login_doctor(root_dir: Path, app_exe: Path | None) -> dict[str, Any]:
             f"缺少语言服务器 {ls_path}（常被卡巴斯基等杀软误隔离，请从隔离区恢复或重跑官方安装包，并将 resources\\bin 加入杀软排除项）"
         )
     if proxy_info.get("mode") not in ("proxy", "direct"):
-        issues.append("未检测到运行中的代理软件（请先启动 Clash Verge / v2rayN / NekoBox / Sing-box 等，或双击 配置代理.bat 手动指定端口）")
+        issues.append("未检测到运行中的代理软件（请先启动 Clash Verge / v2rayN / NekoBox / Sing-box 等，或双击「工具箱-配置代理与还原.bat」手动指定端口）")
     elif google_accounts.get("ok") is False or google_oauth.get("ok") is False:
         issues.append("本地代理端口在线，但通过该代理无法访问 Google 登录服务器（请检查代理节点是否可用、切换美/日/新加坡等支持地区节点）")
     if os.name == "nt" and not logged_in and not browser_ready:

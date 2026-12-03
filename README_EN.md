@@ -21,13 +21,22 @@ model & quota page, project settings and the chat composer are all Chinese, whil
 
 ## Quick start
 
-**Requirements**: Windows / macOS / Linux with Python 3.8+. Node.js 18+ is only used for the JS syntax self-check —
-installation works without it (the check is skipped).
+### Option 1: Windows One-Click Out-of-the-Box (Recommended · No Python Required)
 
-### Option 1: Hand this prompt to your local AI agent (recommended)
+> Works out of the box whether or not Python is installed, even right after freshly installing Antigravity:
 
-Copy the whole block below to the agent on your machine (Claude Code / Cursor / Codex / Antigravity itself).
-It downloads the project, quits the client, installs, verifies the UI and reports back with a screenshot:
+1. Download and unzip the [latest Release archive](https://github.com/13083940714lx-lgtm/antigravity-zhcn/releases/latest) (or `Code → Download ZIP`)
+2. **Double-click `一键安装并启动.bat`** (or `tools/bat/install.bat`):
+   - Automatically checks Antigravity installation (opens the download page if missing)
+   - No Python on your PC? Silently downloads the official 10.6 MB portable Python 3.12 embeddable zip (no admin rights, no PATH changes)
+   - Patches the UI, deploys the self-contained multi-proxy launcher, updates your Desktop / Start Menu `Antigravity` shortcuts, and **auto-launches Antigravity in 3 seconds** (fresh users can sign in with Google normally right away)
+3. **From then on, simply double-click the normal Desktop `Antigravity` icon** — your active proxy software is auto-detected and official updates are re-localized automatically. You may delete the unzipped folder afterwards.
+
+> Double-click **`工具箱-配置代理与还原.bat`** anytime to configure a proxy via GUI, run the 6-point login doctor, check status, or restore the original English build & shortcuts.
+
+### Option 2: Hand this prompt to your local AI agent (cross-platform)
+
+**Requirements**: Windows (portable Python fetched automatically) or macOS / Linux (Python 3.8+). Copy the whole block below to your agent:
 
 ```text
 Please install the Simplified Chinese localization and multi-proxy auto launcher for Google Antigravity on this machine.
@@ -53,14 +62,6 @@ Notes: do not delete resources\app.asar.original.bak (the original backup); do n
 ```
 
 > The agent only needs Python. Localization changes UI strings on disk only, and the launcher only inspects local proxy settings — no account logic, no data upload.
-
-### Option 2: Double-click (Windows, recommended — works right after fresh install)
-
-1. Install Google Antigravity desktop from the official site (**no need to sign in first**)
-2. Start your proxy tool (Clash Verge, Mihomo, v2rayN, NekoBox, Sing-box, Hiddify, Shadowsocks, TUN, etc.)
-3. Download and unzip the latest [Release archive](https://github.com/13083940714lx-lgtm/antigravity-zhcn/releases/latest), then double-click `install.bat` (or `一键汉化.bat`)
-4. Press **Enter** when installation finishes to launch Antigravity through your proxy and sign in with Google normally (if Windows system proxy/TUN is off so your browser can't reach Google, the launcher offers one-click temporary system-proxy assist and restores your original settings automatically after login)
-5. From then on, just double-click `Antigravity` on your Desktop / Start Menu; use `proxy-config.bat` (`配置代理.bat`) to adjust proxy settings or `login-doctor.bat` (`登录诊断.bat`) to diagnose login/network issues
 
 ### Option 3: Command line (any platform)
 
@@ -113,14 +114,14 @@ The bundled Windows launcher (`tools/launcher/Start-Antigravity.ps1`, automatica
    - Injects both upper- and lower-case proxy env vars (`HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY` and lowercase) with loopback bypass (`localhost;127.0.0.1;[::1];<local>`) so `language_server` uses the proxy for Google APIs while OAuth loopback callbacks never get intercepted
    - Zero-delay fast path for `antigravity://` deep-link OAuth callbacks
    - For fresh users who have not signed in yet and don't have Windows system proxy/TUN enabled, prompts to temporarily enable Windows system proxy (with loopback bypass) so the default browser can complete Google sign-in, then automatically restores the original settings once signed in
-   - Run `login-doctor.bat` (`登录诊断.bat`) or `python install.py doctor` for a 6-point check covering `language_server`, `accounts.google.com`, `oauth2.googleapis.com`, browser proxy readiness, loopback bypass and protocol registration
+   - Run option `[2]` in `工具箱-配置代理与还原.bat` (`tools/bat/login-doctor.bat`) or `python install.py doctor` for a 6-point check covering `language_server`, `accounts.google.com`, `oauth2.googleapis.com`, browser proxy readiness, loopback bypass and protocol registration
 
-Logs live at `%LOCALAPPDATA%\AntigravityProxyLauncher\launcher.log`; set `AGY_ZH_FORCE=1` to force a reinstall; double-click `proxy-config.bat` (`配置代理.bat`) anytime to change proxy settings.
+Logs live at `%LOCALAPPDATA%\AntigravityProxyLauncher\launcher.log`; set `AGY_ZH_FORCE=1` to force a reinstall; double-click `工具箱-配置代理与还原.bat` (`tools/bat/proxy-config.bat`) anytime to change proxy settings.
 
 **Manual recovery (pick one)**:
 
-1. `python install.py install --close` (or double-click `install.bat` / `一键汉化.bat`)
-2. Hand the README "Option 1" agent prompt to your local AI agent
+1. Double-click `一键安装并启动.bat` (or run `python install.py install --close`)
+2. Hand the README "Option 2" agent prompt to your local AI agent
 3. Settings card → "check for updates" → "open release page" when a new version appears
 
 The installer protects you from version mismatch:
@@ -205,12 +206,10 @@ be handled as regex rules in `ENGINE_EXTRA` inside `install.py`.
 
 ```
 antigravity-zhcn/
+├─ 一键安装并启动.bat                   main Windows entry (no Python needed: auto-install & launch)
+├─ 工具箱-配置代理与还原.bat            Windows interactive toolbox (proxy GUI / login doctor / status / restore)
 ├─ install.py                           main installer: status / install / launcher / proxy / doctor / restore / build
 ├─ launcher.py                          multi-proxy launcher deployment, shortcut backup/restore & first-login doctor
-├─ install.bat / 一键汉化.bat            one-click install (Windows: press Enter after install to launch into sign-in)
-├─ proxy-config.bat / 配置代理.bat       GUI proxy configuration (Windows)
-├─ login-doctor.bat / 登录诊断.bat       6-point Google sign-in & proxy diagnostics (Windows)
-├─ restore.bat / 还原英文.bat            one-click restore (Windows: original English build & shortcuts)
 ├─ assets/
 │  ├─ dict.json                         8,190-entry main dictionary
 │  ├─ overrides.json                    project-level additions / overrides
@@ -219,7 +218,9 @@ antigravity-zhcn/
 │  └─ agy-zh-main.js                    collector sink (main process)
 ├─ vendor/                              upstream MIT code: ASAR codec + main-process patches
 ├─ tools/
+│  ├─ launcher/Setup-OneClick.ps1       zero-dependency setup wizard & toolbox (auto portable Python)
 │  ├─ launcher/Start-Antigravity.ps1    Windows multi-proxy + auto-localization launcher
+│  ├─ bat/                              standalone English / single-action batch entries
 │  ├─ report_missing.py                 gap analysis
 │  └─ publish_release.py                Release packaging & publishing
 └─ docs/                                screenshots
@@ -230,7 +231,7 @@ antigravity-zhcn/
 ## FAQ
 
 **An official auto-update reverted the UI to English.**
-Double-click `一键汉化.bat` to re-apply; settings and chat history are untouched.
+Just double-click your Desktop `Antigravity` icon and it will re-localize automatically (or double-click `一键安装并启动.bat`); settings and chat history are untouched.
 
 **What happens if I click "check for updates" in settings?**
 It queries this repo's Releases (`13083940714lx-lgtm/antigravity-zhcn`). Until a release is published it reports that no

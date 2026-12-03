@@ -168,6 +168,11 @@ function Test-RealPython([string]$ExePath) {
 }
 
 function Resolve-Python($Cfg) {
+    # 优先使用内置免安装便携 Python（即使未装系统 Python，也能永久自动同步汉化）
+    $portablePy = Join-Path $LauncherDir 'python\python.exe'
+    if (Test-RealPython $portablePy) {
+        return $portablePy
+    }
     if ($Cfg.pythonPath -and (Test-RealPython ([string]$Cfg.pythonPath))) {
         return [string]$Cfg.pythonPath
     }
@@ -679,7 +684,7 @@ function Show-ProxyDialog($Cfg, [string]$ReasonText, [bool]$IsConfigMode = $fals
     $chkRemember = New-Object System.Windows.Forms.CheckBox
     $chkRemember.Location = New-Object System.Drawing.Point(18, 156)
     $chkRemember.Size = New-Object System.Drawing.Size(468, 24)
-    $chkRemember.Text = '记住此选择（下次双击自动沿用；随时可运行「配置代理.bat」恢复自动探测）'
+    $chkRemember.Text = '记住此选择（下次双击自动沿用；随时可运行「工具箱-配置代理与还原.bat」改回自动探测）'
     $chkRemember.Checked = $true
     $form.Controls.Add($chkRemember)
 

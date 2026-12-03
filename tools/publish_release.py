@@ -18,16 +18,10 @@ SLUG = "13083940714lx-lgtm/antigravity-zhcn"
 TOKEN_FILE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "agy-zh" / ".github-token"
 
 INCLUDE = [
+    "一键安装并启动.bat",
+    "工具箱-配置代理与还原.bat",
     "install.py",
     "launcher.py",
-    "install.bat",
-    "restore.bat",
-    "proxy-config.bat",
-    "login-doctor.bat",
-    "一键汉化.bat",
-    "还原英文.bat",
-    "配置代理.bat",
-    "登录诊断.bat",
     "README.md",
     "README_EN.md",
     "LICENSE",
@@ -69,23 +63,25 @@ def notes(version: str) -> str:
 
 适配 **Antigravity {version}（Windows x64 / macOS / Linux）**，词库 **{count} 条**，集「界面级 DOM 热翻译」与「多代理自动启动器」于一体：一次安装后，直接双击桌面 `Antigravity` 图标即可自动识别本机代理并保持中文汉化。
 
-### 安装（三选一）
+### 傻瓜式开箱即用（Windows，免装 Python）
 
-1. **双击（Windows 推荐）**：解压 `agy-zh-installer-{version}.zip`，双击 `一键汉化.bat`（自动完成汉化 + 部署代理启动器 + 接管桌面/开始菜单快捷方式）
-2. **命令行**：`python install.py install --close`
-3. **交给 Agent**：把 README「方式一」的提示词整段丢给你电脑上的 AI Agent
+1. 下载下方 `agy-zh-installer-{version}.zip` 并解压
+2. **双击 `一键安装并启动.bat`**（仅此一步：无 Python 自动下载官方便携版 → 完成汉化 → 部署多代理启动器与桌面图标 → 3 秒自动启动 Antigravity）
+3. **以后直接双击桌面 `Antigravity` 图标即可**（自动识别你的代理软件、官方更新后自动重新汉化，解压文件夹用完可删）
+
+> 如需手动改代理端口、排查首次登录或还原英文原版，双击 `工具箱-配置代理与还原.bat`；macOS / Linux / 命令行用户可运行 `python3 install.py install --close`。
 
 ### 本版亮点
 
+- **零依赖开箱即用（免装 Python）**：电脑未安装 Python 时自动拉取官方签名的便携版 Python 3.12（10.6 MB，国内镜像优先，不污染 PATH、不需管理员权限），根目录精简至 2 个直观入口，双击即全自动完成并启动
 - **多代理软件零配置兼容**：支持 Windows 系统代理 / PAC、`AGY_PROXY`/`HTTPS_PROXY` 环境变量、代理进程端口反查、主流端口协议握手嗅探（HTTP `CONNECT` + SOCKS5），以及 TUN 虚拟网卡自动识别；兼容 Clash Verge Rev、Mihomo、FlClash、v2rayN、Xray、NekoBox/NekoRay、Sing-box、Hiddify、Karing、v2rayA、Shadowsocks 等各类代理工具
 - **双击即走代理 + 自动保持汉化**：安装时将汉化运行期副本同步至 `%LOCALAPPDATA%\\AntigravityProxyLauncher\\runtime`（删掉下载解压包也照样可用），备份并接管桌面/开始菜单/任务栏的 `Antigravity.lnk`；每次双击自动检查官方更新与词典指纹，必要时静默重打补丁；客户端已在运行时原生唤起窗口不打扰
-- **图形化代理配置兜底**：未检测到代理时自动弹窗支持「重新自动探测 / 手动填写任意端口 / 直连或 TUN 启动」；也可随时双击 `配置代理.bat` 或运行 `python install.py proxy --gui` 调整
 - **刚下载新用户首次登录全链路护航**：
-  - 安装完成后直接回车即可带代理拉起 Antigravity 进入正常 Google 登录流程，不改动任何账号与 OAuth 逻辑
+  - 无需先登录，刚装完官方 Antigravity 即可直接运行 `一键安装并启动.bat`，装完自动拉起客户端进入正常 Google 登录流程
   - 首次未登录且仅开启本地代理端口（未开系统代理/TUN）时，启动器自动提示并支持「临时开启系统代理协助系统浏览器打开 `accounts.google.com`（自动放行 `localhost` 回调，登录成功后下次启动自动无损恢复原设置）」
   - 双大小写代理环境变量同步注入（`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` + 小写）与 `antigravity://` 深链零延迟快速通道，保障 OAuth 回调与 `language_server` 稳定换票
-  - 新增 `登录诊断.bat` / `python install.py doctor`，3 秒体检语言服务器、代理协议、Google OAuth 端点连通性、浏览器系统代理与 Loopback 放行
-- **词库 {count} 条 + 适配 Antigravity {version}**：新增词典指纹校验、修复 Windows 批处理编码问题、支持 `restore` 一键无损还原原版英文与原版快捷方式
+  - 内置 6 项登录链路一键诊断（工具箱选项 2 / `python install.py doctor`）
+- **词库 {count} 条 + 适配 Antigravity {version}**：新增词典指纹校验、支持一键无损还原官方英文原版与原始快捷方式
 
 ### 常用命令
 
