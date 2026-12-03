@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Antigravity 中文汉化安装器（Windows / macOS / Linux）
+Antigravity 中文汉化 + 多代理自动启动安装器（Windows / macOS / Linux）
 
 用法:
-    python install.py status
-    python install.py install [--close] [--app-dir DIR] [--asar FILE]
+    python install.py status [--json]
+    python install.py install [--close] [--no-launcher] [--proxy auto|direct|URL] [--app-dir DIR] [--asar FILE]
+    python install.py launcher [--proxy auto|direct|URL] [--uninstall]
+    python install.py proxy [--probe] [--set auto|direct|URL] [--gui]
     python install.py build --out OUT.asar
-    python install.py restore [--close]
+    python install.py restore [--close] [--keep-launcher]
 
 特性:
     * 备份原始 app.asar（app.asar.original.bak），可一键无损还原
-    * 词典 = 社区合并词库(8123) + 本仓库 overrides.json
+    * 词典 = 社区合并词库 + 本仓库 overrides.json（含词典指纹同步检测）
     * DOM 翻译引擎（含 Shadow DOM / MutationObserver / 动态时间与配额文案）
     * 主进程菜单 / 托盘 / 更新器文本翻译
     * 漏翻文案自动收集：%APPDATA%\\Antigravity\\agy-zh\\missing.jsonl
+    * Windows 一体化多代理启动器：自动适配 Clash / v2rayN / NekoBox / Sing-box / 系统代理 / TUN，双击图标即走代理并自动汉化
 
 词库版权: ruxiayu/antigravity-zh-cn (MIT)、yuexps/Antigravity-Hans (MIT)、
 nkjDSLcvanv/antigravity-codex-theme (MIT) 的社区词条，本仓库做合并与增补。
@@ -22,6 +25,7 @@ nkjDSLcvanv/antigravity-codex-theme (MIT) 的社区词条，本仓库做合并�
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -29,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -36,7 +41,10 @@ ROOT = Path(__file__).resolve().parent
 BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", str(ROOT)))
 ASSETS = BUNDLE_ROOT / "assets"
 VENDOR = BUNDLE_ROOT / "vendor"
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(VENDOR))
+
+import launcher as launcher_mod  # noqa: E402
 
 from asar_codec import (  # noqa: E402
     collect_unpacked_paths,
@@ -57,6 +65,8 @@ from patches_main import PRELOAD_MARKERS, apply_all_patches  # noqa: E402
 
 UNPACK_DIRS = ("node_modules/chrome-devtools-mcp",)
 MAIN_MODULE = "agy-zh-main.js"
+FINGERPRINT_PREFIX = "// agy-zh-fingerprint: "
+FINGERPRINT_RE = re.compile(r"// agy-zh-fingerprint:\s*([0-9a-f]{8,32})")
 
 # 设置页「中文汉化与更新」卡片、菜单里的检查更新都指向这个仓库
 GITHUB_SLUG = "13083940714lx-lgtm/antigravity-zhcn"
@@ -113,6 +123,38 @@ def load_dictionary() -> dict[str, str]:
         overrides = json.loads(overrides_path.read_text(encoding="utf-8"))
         dict_data.update({str(k).strip(): str(v) for k, v in overrides.items()})
     return dict_data
+
+
+def compute_patch_fingerprint() -> str:
+    """计算词典与增强补丁内容短指纹，供启动器检测词库/补丁更新。"""
+    h = hashlib.sha256()
+    for name in ("dict.json", "overrides.json", "engine_preload.js", "collector.js", MAIN_MODULE):
+        p = ASSETS / name
+        if p.is_file():
+            h.update(name.encode("utf-8"))
+            h.update(b"\0")
+            h.update(p.read_bytes())
+            h.update(b"\0")
+    h.update(ENGINE_EXTRA.encode("utf-8"))
+    return h.hexdigest()[:12]
+
+
+def read_installed_fingerprint(asar_path: Path) -> str:
+    try:
+        preload = read_text_entry(asar_path, ("dist", "preload.js"))
+    except Exception:
+        return ""
+    if not preload:
+        return ""
+    m = FINGERPRINT_RE.search(preload)
+    return m.group(1) if m else ""
+
+
+def stamp_fingerprint(dist_dir: Path, fp: str) -> None:
+    target = dist_dir / "preload.js"
+    text = target.read_text(encoding="utf-8")
+    text = re.sub(r"\n?// agy-zh-fingerprint:\s*[0-9a-f]{8,32}\s*$", "", text).rstrip()
+    target.write_text(text + "\n" + FINGERPRINT_PREFIX + fp + "\n", encoding="utf-8")
 
 
 def load_engine_template() -> str:
@@ -209,6 +251,7 @@ def patch_all(
     )
     dist_dir = extracted_dir / "dist"
     patch_collector(dist_dir)
+    stamp_fingerprint(dist_dir, compute_patch_fingerprint())
     main_module = patch_main_module(dist_dir)
     touched += retarget_upstream_links(dist_dir)
     touched += sync_patch_version(dist_dir, app_ver)
@@ -308,6 +351,10 @@ def close_antigravity() -> None:
         subprocess.run(["taskkill", "/IM", "Antigravity.exe", "/F"], capture_output=True, timeout=30)
     else:
         subprocess.run(["pkill", "-f", "Antigravity"], capture_output=True, timeout=30)
+    for _ in range(15):
+        if not antigravity_running():
+            break
+        time.sleep(0.2)
 
 
 # ---------------------------------------------------------------- 命令
@@ -363,20 +410,57 @@ def cmd_install(args) -> int:
     out = Path(tempfile.gettempdir()) / "agy-zh-app.asar"
     info = build_localized(source, out, block_auto_update=getattr(args, "block_auto_update", False))
     deploy(out, out.with_name(out.name + ".unpacked"), target_asar)
+
+    launcher_res = None
+    if os.name == "nt" and not getattr(args, "no_launcher", False):
+        try:
+            launcher_res = launcher_mod.install_launcher(
+                ROOT,
+                exe,
+                proxy_spec=getattr(args, "proxy", None),
+                take_over_shortcuts=True,
+            )
+        except Exception as exc:
+            print(f"[警告] 代理启动器配置未完成（不影响汉化生效）：{exc}")
+
     print(
         "\n汉化完成！\n"
         f"  版本      : {info['version']}\n"
         f"  词条      : {info['dict_entries']}\n"
-        f"  词典指纹  : {info['md5']}\n"
+        f"  词典指纹  : {compute_patch_fingerprint()} (asar:{info['md5']})\n"
         f"  可执行文件: {exe}\n"
         "  还原命令  : python install.py restore\n"
         "  漏翻清单  : %APPDATA%\\Antigravity\\agy-zh\\missing.jsonl"
     )
+    if launcher_res and launcher_res.get("supported"):
+        _print_launcher_summary(launcher_res)
     return 0
 
 
+def _print_launcher_summary(res: dict) -> None:
+    print("\n代理启动器已融合部署（以后直接双击桌面 Antigravity 图标即可自动走代理 + 自动保持汉化）：")
+    print(f"  启动器脚本: {res['scriptPath']}")
+    print(f"  配置文件  : {res['configPath']}")
+    mode = res.get("proxyMode", "auto")
+    url = res.get("proxyUrl", "")
+    print(f"  代理模式  : {mode}" + (f" ({url})" if url else "（自动兼容 Clash / v2rayN / NekoBox / Sing-box / 系统代理 / TUN）"))
+    probe = res.get("probe") or {}
+    if probe.get("mode") == "proxy":
+        print(f"  当前探测  : 已命中 {probe.get('primaryUrl')} [来源: {probe.get('source')}]")
+    elif probe.get("mode") == "direct":
+        print(f"  当前探测  : 直连 / TUN 模式 [来源: {probe.get('source')}]")
+    else:
+        print("  当前探测  : 暂未检测到运行中的代理（启动前开启代理软件会自动识别，或弹窗手动输入端口）")
+    shortcuts = res.get("shortcuts") or []
+    if shortcuts:
+        print(f"  快捷方式  : 已自动配置 {len(shortcuts)} 个入口")
+        for sc in shortcuts:
+            tag = "新建" if sc.get("action") == "created" else "接管"
+            print(f"              - [{tag}] {sc.get('path')}")
+
+
 def cmd_restore(args) -> int:
-    target_asar, _exe = discover_installation(args.app_dir, args.asar)
+    target_asar, exe = discover_installation(args.app_dir, args.asar)
     backup = target_asar.with_name(target_asar.name + BACKUP_SUFFIX)
     if not backup.exists():
         print("未找到原始备份，无法还原。")
@@ -389,6 +473,88 @@ def cmd_restore(args) -> int:
             return 2
     shutil.copy2(backup, target_asar)
     print(f"已还原官方原版: {target_asar}")
+    if os.name == "nt" and not getattr(args, "keep_launcher", False):
+        restored = launcher_mod.restore_shortcuts(exe)
+        if restored:
+            print(f"已还原 {len(restored)} 个快捷方式指向原版 Antigravity.exe：")
+            for p in restored:
+                print(f"  - {p}")
+    return 0
+
+
+def cmd_launcher(args) -> int:
+    if os.name != "nt":
+        print("Windows 快捷方式启动器仅适用于 Windows；macOS / Linux 请使用 `python3 install.py proxy --probe`。")
+        return 0
+    _target_asar, exe = discover_installation(args.app_dir, args.asar)
+    if getattr(args, "uninstall", False):
+        restored = launcher_mod.restore_shortcuts(exe)
+        if restored:
+            print(f"已还原 {len(restored)} 个快捷方式回原版 Antigravity.exe：")
+            for p in restored:
+                print(f"  - {p}")
+        else:
+            print("未找到需要还原的快捷方式备份。")
+        return 0
+
+    res = launcher_mod.install_launcher(
+        ROOT,
+        exe,
+        proxy_spec=getattr(args, "proxy", None),
+        take_over_shortcuts=not getattr(args, "no_shortcuts", False),
+    )
+    _print_launcher_summary(res)
+    return 0
+
+
+def cmd_proxy(args) -> int:
+    if getattr(args, "gui", False):
+        return launcher_mod.open_proxy_gui(ROOT)
+
+    if getattr(args, "set_proxy", None) is not None:
+        mode, url = launcher_mod.parse_proxy_spec(args.set_proxy)
+        cfg = launcher_mod.load_config()
+        cfg["proxyMode"] = mode
+        cfg["proxyUrl"] = url
+        p = launcher_mod.save_config(cfg)
+        print(f"已更新代理配置 ({p}): mode={mode}" + (f", url={url}" if url else ""))
+
+    if os.name == "nt":
+        ps1 = launcher_mod.launcher_script_path()
+        if not ps1.is_file():
+            ps1 = ROOT / "tools" / "launcher" / launcher_mod.LAUNCHER_SCRIPT_NAME
+        res = launcher_mod.probe_proxy_windows(ps1, proxy_override=getattr(args, "test_url", "") or "")
+        if not res:
+            print("代理探测未返回结果，请先运行 `python install.py launcher` 部署启动器。")
+            return 1
+        if getattr(args, "json", False):
+            print(json.dumps(res, ensure_ascii=True))
+            return 0
+        px = res.get("proxy") or {}
+        print(f"当前代理模式: {res.get('proxyMode')}")
+        print(f"探测结果    : mode={px.get('mode')}  source={px.get('source')}")
+        if px.get("primaryUrl"):
+            print(f"代理地址    : {px.get('primaryUrl')}")
+        if px.get("httpUrl"):
+            print(f"HTTP 代理   : {px.get('httpUrl')}")
+        if px.get("socksUrl"):
+            print(f"SOCKS5 代理 : {px.get('socksUrl')}")
+        if px.get("detail"):
+            print(f"说明        : {px.get('detail')}")
+        return 0
+
+    found = launcher_mod.probe_proxy_cross_platform()
+    if getattr(args, "json", False):
+        print(json.dumps({"proxies": found}, ensure_ascii=True))
+        return 0
+    if not found:
+        print("未检测到本机常见代理端口（若使用 TUN/VPN 可直接启动 Antigravity）。")
+        return 0
+    print("检测到本机可用代理：")
+    for item in found:
+        print(f"  - {item['url']}  [{item['source']}]")
+    best = found[0]["url"]
+    print(f"\n启动示例: HTTPS_PROXY={best} HTTP_PROXY={best} antigravity --proxy-server={best}")
     return 0
 
 
@@ -410,6 +576,11 @@ def cmd_status(args) -> int:
     localized = is_asar_localized(target_asar)
     app_ver = read_asar_version(target_asar)
     running = antigravity_running()
+    dict_hash = compute_patch_fingerprint()
+    installed_hash = read_installed_fingerprint(target_asar) if localized else ""
+    # 兼容尚未写入指纹的旧版已汉化客户端：只有明确存在不同指纹或尚未汉化时才标记 needsUpdate
+    needs_update = (not localized) or (bool(installed_hash) and installed_hash != dict_hash)
+    lstat = launcher_mod.launcher_status()
     missing_lines = 0
     if missing_file.exists():
         missing_lines = sum(1 for _ in missing_file.open("r", encoding="utf-8", errors="ignore"))
@@ -421,12 +592,20 @@ def cmd_status(args) -> int:
                 "exe": str(exe) if exe else "",
                 "appVersion": app_ver,
                 "localized": bool(localized),
+                "dictHash": dict_hash,
+                "installedDictHash": installed_hash,
+                "needsUpdate": bool(needs_update),
                 "backup": backup.exists(),
                 "dictEntries": len(dictionary),
                 "running": bool(running),
                 "missingFile": str(missing_file),
                 "missingLines": missing_lines,
                 "repo": GITHUB_REPO,
+                "launcherInstalled": bool(lstat["installed"]),
+                "launcherRuntime": bool(lstat["runtimeExists"]),
+                "proxyMode": lstat["proxyMode"],
+                "proxyUrl": lstat["proxyUrl"],
+                "lastWorkingProxy": lstat["lastWorkingProxy"],
             },
             ensure_ascii=True,
         ))
@@ -436,9 +615,12 @@ def cmd_status(args) -> int:
     print(f"可执行文件   : {exe}")
     print(f"应用版本     : {app_ver}")
     print(f"已汉化       : {'是' if localized else '否（官方原版）'}")
+    print(f"词典指纹     : 当前 {dict_hash} / 已装 {installed_hash or '旧版无指纹'}")
+    print(f"需要同步     : {'是' if needs_update else '否'}")
     print(f"原始备份     : {'存在' if backup.exists() else '无'}")
     print(f"词典词条     : {len(dictionary)}")
     print(f"仓库链接     : {GITHUB_REPO}")
+    print(f"代理启动器   : {'已部署' if lstat['installed'] else '未部署'} (模式: {lstat['proxyMode']}" + (f", {lstat['proxyUrl']}" if lstat['proxyUrl'] else (f", 最近: {lstat['lastWorkingProxy']}" if lstat['lastWorkingProxy'] else "")) + ")")
     print(f"进程运行中   : {'是' if running else '否'}")
     if missing_file.exists():
         print(f"漏翻收集     : {missing_file} ({missing_lines} 行)")
@@ -482,13 +664,30 @@ def main(argv=None) -> int:
     common.add_argument("--app-dir", default=None, help="Antigravity 安装目录")
     common.add_argument("--asar", default=None, help="直接指定 app.asar 路径")
 
-    p_install = sub.add_parser("install", parents=[common], help="安装/更新汉化")
+    p_install = sub.add_parser("install", parents=[common], help="安装/更新汉化（Windows 默认同时部署代理启动器与快捷方式）")
     p_install.add_argument("--close", action="store_true", help="自动关闭正在运行的 Antigravity")
     p_install.add_argument("--block-auto-update", action="store_true", help="禁止后台静默下载官方更新")
+    p_install.add_argument("--no-launcher", action="store_true", help="仅汉化，不部署/更新 Windows 代理启动器与快捷方式")
+    p_install.add_argument("--proxy", default=None, help="指定代理：auto / direct / http://127.0.0.1:7897 / socks5://127.0.0.1:10808")
     p_install.set_defaults(func=cmd_install)
 
-    p_restore = sub.add_parser("restore", parents=[common], help="还原官方原版")
+    p_launcher = sub.add_parser("launcher", parents=[common], help="单独部署、刷新或卸载 Windows 代理启动器与快捷方式")
+    p_launcher.add_argument("--proxy", default=None, help="设置代理模式：auto / direct / 代理地址")
+    p_launcher.add_argument("--no-shortcuts", action="store_true", help="仅更新启动器与 runtime，不改动桌面/开始菜单快捷方式")
+    p_launcher.add_argument("--uninstall", action="store_true", help="还原桌面/开始菜单快捷方式指向原版 Antigravity.exe")
+    p_launcher.set_defaults(func=cmd_launcher)
+
+    p_proxy = sub.add_parser("proxy", help="探测当前可用代理或修改代理配置")
+    p_proxy.add_argument("--probe", action="store_true", help="探测本机代理（默认行为）")
+    p_proxy.add_argument("--set", dest="set_proxy", default=None, help="设置代理：auto / direct / 代理地址")
+    p_proxy.add_argument("--test", dest="test_url", default=None, help="临时测试指定代理地址")
+    p_proxy.add_argument("--gui", action="store_true", help="打开 Windows 图形代理配置窗")
+    p_proxy.add_argument("--json", action="store_true", help="以 JSON 输出探测结果")
+    p_proxy.set_defaults(func=cmd_proxy)
+
+    p_restore = sub.add_parser("restore", parents=[common], help="还原官方原版（Windows 默认同时还原快捷方式）")
     p_restore.add_argument("--close", action="store_true")
+    p_restore.add_argument("--keep-launcher", action="store_true", help="还原英文原版但保留代理启动快捷方式")
     p_restore.set_defaults(func=cmd_restore)
 
     p_status = sub.add_parser("status", parents=[common], help="查看汉化状态")

@@ -7,8 +7,8 @@ TOKEN_FILE = Path(os.environ["LOCALAPPDATA"]) / "agy-zh" / ".github-token"
 TOKEN = TOKEN_FILE.read_text(encoding="utf-8").strip()
 SLUG = "13083940714lx-lgtm/antigravity-zhcn"
 
-DESC = "Google Antigravity 桌面版简体中文汉化：合并社区词库 8158 条 · DOM 热翻译引擎 · 漏翻自动收集 · 一键安装与无损还原"
-TOPICS = ["antigravity", "localization", "chinese", "zh-cn", "i18n", "electron", "dom-translation"]
+DESC = "Google Antigravity 桌面版简体中文汉化 + 多代理自动启动：兼容 Clash/v2rayN/NekoBox/Sing-box/系统代理/TUN · 8190 条词库 · 双击即走代理并自动保持汉化"
+TOPICS = ["antigravity", "localization", "chinese", "zh-cn", "i18n", "electron", "dom-translation", "proxy", "launcher", "clash", "v2ray"]
 
 
 def call(method, url, payload=None):

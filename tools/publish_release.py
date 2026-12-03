@@ -19,10 +19,13 @@ TOKEN_FILE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "agy-zh" /
 
 INCLUDE = [
     "install.py",
+    "launcher.py",
     "install.bat",
     "restore.bat",
+    "proxy-config.bat",
     "一键汉化.bat",
     "还原英文.bat",
+    "配置代理.bat",
     "README.md",
     "README_EN.md",
     "LICENSE",
@@ -31,6 +34,14 @@ INCLUDE = [
     "tools",
 ]
 SKIP_PARTS = {".git", "dist", "build", "__pycache__", "docs"}
+
+
+def dict_entry_count() -> int:
+    data = json.loads((ROOT / "assets" / "dict.json").read_text(encoding="utf-8"))
+    ov = ROOT / "assets" / "overrides.json"
+    if ov.is_file():
+        data.update(json.loads(ov.read_text(encoding="utf-8")))
+    return len(data)
 
 
 def build_zip(out: Path, version: str) -> Path:
@@ -51,34 +62,32 @@ def build_zip(out: Path, version: str) -> Path:
 
 
 def notes(version: str) -> str:
-    return f"""## Antigravity 中文汉化 v{version}
+    count = dict_entry_count()
+    return f"""## Antigravity 中文汉化 + 多代理自动启动 v{version}
 
-适配 **Antigravity {version}（Windows x64）**，词库 **8158 条**，界面级 DOM 热翻译。
+适配 **Antigravity {version}（Windows x64 / macOS / Linux）**，词库 **{count} 条**，集「界面级 DOM 热翻译」与「多代理自动启动器」于一体：一次安装后，直接双击桌面 `Antigravity` 图标即可自动识别本机代理并保持中文汉化。
 
 ### 安装（三选一）
 
-1. **双击**：解压 `agy-zh-installer-{version}.zip`，双击 `一键汉化.bat`
+1. **双击（Windows 推荐）**：解压 `agy-zh-installer-{version}.zip`，双击 `一键汉化.bat`（自动完成汉化 + 部署代理启动器 + 接管桌面/开始菜单快捷方式）
 2. **命令行**：`python install.py install --close`
 3. **交给 Agent**：把 README「方式一」的提示词整段丢给你电脑上的 AI Agent
 
-### 本版内容
+### 本版亮点
 
-- 三份社区词库去重合并扩到 **8158 条**
-- 新增动态文案规则：版本号、删除项目确认（含对话数）、活跃对话数、发送反馈邮箱
-- 漏翻自动收集：`%APPDATA%\\Antigravity\\agy-zh\\missing.jsonl` + `tools/report_missing.py`
-- 设置页更新卡片指向本仓库；「一键更新」改为打开发布页下载（避免下错包覆盖）
-- 官方升级后自动归档旧备份，并按新客户端版本重新打补丁（防版本错配）
-- 修正项目设置页「3 active conversations」残留英文
+- **多代理软件零配置兼容**：支持 Windows 系统代理 / PAC、`AGY_PROXY`/`HTTPS_PROXY` 环境变量、代理进程端口反查、主流端口协议握手嗅探（HTTP `CONNECT` + SOCKS5），以及 TUN 虚拟网卡自动识别；兼容 Clash Verge Rev、Mihomo、FlClash、v2rayN、Xray、NekoBox/NekoRay、Sing-box、Hiddify、Karing、v2rayA、Shadowsocks 等各类代理工具
+- **双击即走代理 + 自动保持汉化**：安装时将汉化运行期副本同步至 `%LOCALAPPDATA%\\AntigravityProxyLauncher\\runtime`（删掉下载解压包也照样可用），备份并接管桌面/开始菜单/任务栏的 `Antigravity.lnk`；每次双击自动检查官方更新与词典指纹，必要时静默重打补丁；客户端已在运行时原生唤起窗口不打扰
+- **图形化代理配置兜底**：未检测到代理时自动弹窗支持「重新自动探测 / 手动填写任意端口 / 直连或 TUN 启动」；也可随时双击 `配置代理.bat` 或运行 `python install.py proxy --gui` 调整
+- **词库 {count} 条 + 适配 Antigravity {version}**：新增词典指纹校验、修复 Windows 批处理编码问题、支持 `restore` 一键无损还原原版英文与原版快捷方式
 
-### 已验证
+### 常用命令
 
-- 客户端：Antigravity 2.35.1 / Electron 44.9.1 / Windows 11 x64
-- 覆盖：菜单栏、全部设置分页、快捷键页、模型与用量、项目设置、输入框
-- 代码块、编辑器、输入框内容不做翻译
-
-### 还原英文
-
-`python install.py restore --close`
+```bash
+python install.py install --close    # 汉化 + 自动代理启动器一键安装
+python install.py proxy --probe      # 查看当前自动探测到的代理软件与协议
+python install.py proxy --gui        # 打开代理配置窗口（或双击 配置代理.bat）
+python install.py restore --close    # 一键还原官方英文原版与原始快捷方式
+```
 
 ### 鸣谢（词库与引擎来自这些 MIT 项目）
 
@@ -134,7 +143,7 @@ def main() -> int:
             f"https://api.github.com/repos/{SLUG}/releases",
             {
                 "tag_name": tag,
-                "name": f"v{args.version} · Antigravity 中文汉化",
+                "name": f"v{args.version} · Antigravity 中文汉化与多代理自动启动",
                 "body": notes(args.version),
                 "draft": False,
                 "prerelease": False,

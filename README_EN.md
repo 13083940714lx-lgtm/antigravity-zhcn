@@ -1,12 +1,14 @@
-# Antigravity Chinese Localization (antigravity-zhcn)
+# Antigravity Chinese Localization + Multi-Proxy Auto Launcher (antigravity-zhcn)
 
 [简体中文](README.md) | **English**
 
-Simplified Chinese localization for the **Google Antigravity desktop app**. It merges three community dictionaries
-into an **8,158-entry** main dictionary, pairs it with a hot DOM translation engine (Shadow DOM aware, with rules for
-dynamic strings), an in-app update checker, automatic untranslated-text collection, and one-command install / lossless restore.
+Simplified Chinese localization paired with an automatic **multi-proxy launcher** for the **Google Antigravity desktop app**.
+It merges three community dictionaries into an **8,190-entry** main dictionary, pairs it with a hot DOM translation engine
+(Shadow DOM aware, dynamic-string rules), an in-app update checker, automatic gap collection, and a zero-config Windows
+launcher — install once, then **double-click the normal `Antigravity` icon to launch through your active proxy software
+and stay localized automatically** (even after official auto-updates or deleting the extracted folder).
 
-Verified on **Antigravity 2.36.0 (Windows x64 / Electron 44.9.1)**: menu bar, every settings page, keyboard shortcut list,
+Verified on **Antigravity 2.37.0 (Windows x64 / Electron 44.9.1)**: menu bar, every settings page, keyboard shortcut list,
 model & quota page, project settings and the chat composer are all Chinese, while code blocks and editor content are left untouched.
 
 ![Settings — General: layout, permissions, input box and voice are all Chinese](docs/preview-settings-general.png)
@@ -28,7 +30,7 @@ Copy the whole block below to the agent on your machine (Claude Code / Cursor / 
 It downloads the project, quits the client, installs, verifies the UI and reports back with a screenshot:
 
 ```text
-Please install the Simplified Chinese localization for Google Antigravity on this machine.
+Please install the Simplified Chinese localization and multi-proxy auto launcher for Google Antigravity on this machine.
 Start executing immediately; do not ask for permission first.
 
 1. Confirm the OS (Windows / macOS / Linux) and Python 3.8+; install Python first if missing.
@@ -39,36 +41,40 @@ Start executing immediately; do not ask for permission first.
 4. Inside the project directory run:
    Windows:        python install.py install --close
    macOS / Linux:  python3 install.py install --close
-   (if an older localization is installed, just re-run — the installer is idempotent)
-5. Confirm the output contains "汉化完成！", "版本: <client version>" and "词条: 8190".
-6. Restart Antigravity, check the menu bar, Settings (Ctrl+,) and the keyboard shortcuts page are Chinese,
-   then send me a screenshot of the settings page.
-7. If step 4 says the installation directory cannot be found, re-run with
-   --app-dir "<Antigravity install dir>".
-8. If the UI is still English, run python install.py status and paste the output.
-9. To restore English: python install.py restore --close.
+   (On Windows this localizes the app, deploys the self-contained multi-proxy launcher, and backs up & updates the Desktop/Start Menu Antigravity shortcuts; pass --no-launcher for localization only)
+5. Confirm the output contains "汉化完成！", "版本: <client version>", "词条: 8190", and the detected proxy summary.
+6. Run `python install.py proxy --probe` to verify proxy detection (works with Clash, v2rayN, NekoBox, Sing-box, Hiddify, Windows system proxy, TUN, etc.).
+7. Launch Antigravity via its desktop shortcut, check the menu bar, Settings (Ctrl+,) and keyboard shortcuts page are Chinese, then send me a screenshot of the settings page.
+8. If step 4 says the installation directory cannot be found, re-run with --app-dir "<Antigravity install dir>".
+9. If anything looks wrong, run `python install.py status` and paste the output.
+10. To losslessly restore English and original shortcuts: `python install.py restore --close`.
 
 Notes: do not delete resources\app.asar.original.bak (the original backup); do not touch my projects or chats.
 ```
 
-> The agent only needs Python. Localization changes UI strings on disk only — no account logic, no data upload.
+> The agent only needs Python. Localization changes UI strings on disk only, and the launcher only inspects local proxy settings — no account logic, no data upload.
 
-### Option 2: Double-click (Windows)
+### Option 2: Double-click (Windows, recommended)
 
-1. Quit Antigravity completely (including the tray icon)
-2. Double-click `一键汉化.bat`
-3. Start Antigravity — the UI is now Chinese
+1. Download and unzip the latest [Release archive](https://github.com/13083940714lx-lgtm/antigravity-zhcn/releases/latest)
+2. Double-click `install.bat` (or `一键汉化.bat`) — automatically patches the UI, deploys the self-contained launcher runtime, and configures your `Antigravity` shortcuts
+3. From now on, simply **double-click `Antigravity` on your Desktop / Start Menu** to launch through whatever proxy client you run and stay localized automatically
+4. Double-click `proxy-config.bat` (`配置代理.bat`) anytime to pick a fixed proxy, switch to direct/TUN, or return to auto-detection
 
 ### Option 3: Command line (any platform)
 
 ```bash
-python install.py status    # versions, dictionary size, localized?, collected gaps
-python install.py install   # install / re-apply after an official update
-python install.py restore   # restore the original English build from backup
+python install.py status             # versions, dictionary size, fingerprint, launcher & proxy state
+python install.py install --close    # localize + install Windows multi-proxy launcher & shortcuts
+python install.py install --no-launcher --close  # localization only
+python install.py launcher           # deploy/refresh launcher & shortcuts without repacking asar
+python install.py proxy --probe      # probe active proxy clients, ports and protocols
+python install.py proxy --gui        # open Windows proxy config dialog
+python install.py proxy --set auto   # set proxy mode: auto | direct | http://127.0.0.1:7897 | socks5://127.0.0.1:10808
+python install.py restore --close    # restore original English build & original shortcuts (--keep-launcher to keep proxy launch)
 ```
 
-The original `resources/app.asar` is backed up as `app.asar.original.bak` before patching, so `restore` is lossless
-and the cycle can be repeated at any time.
+Both `resources/app.asar.original.bak` and `shortcuts.backup.json` are backed up automatically, so `restore` is completely lossless and repeatable.
 
 ### Option 4: In-app update check
 
@@ -83,28 +89,31 @@ After localization, open **Settings (Ctrl+,) → General → 中文汉化与更�
 
 ---
 
-## After an official update
+## Multi-proxy compatibility & official update auto-sync
 
-Antigravity's auto-updater **overwrites** `resources/app.asar`, so the UI goes back to English after every official
-update. That is expected behaviour, not a broken patch.
+Different users run different proxy tools (Clash Verge, Mihomo, FlClash, v2rayN, Xray, NekoBox/NekoRay, Sing-box,
+Hiddify, Karing, v2rayA, Shadowsocks, Windows system proxy, or TUN adapters), and official Antigravity auto-updates
+**overwrite** `resources/app.asar` back to English.
 
-**Easiest: bind it to a "proxy launcher" shortcut**
+The bundled Windows launcher (`tools/launcher/Start-Antigravity.ps1`, automatically deployed to
+`%LOCALAPPDATA%\AntigravityProxyLauncher\` and bound to your `Antigravity` shortcuts during `install`) handles both:
 
-Windows users can merge "start with proxy" and "sync localization" into one shortcut — this repo ships a template at
-`tools/launcher/Start-Antigravity.ps1` (point `$ProjectDir` at your local checkout). A double-click does four things:
+1. **6-tier automatic proxy resolution** (no hardcoded port or tool):
+   - **L1 `AGY_PROXY` override** (`direct`, `http://...`, or `socks5://...`)
+   - **L2 Saved config** (`%LOCALAPPDATA%\AntigravityProxyLauncher\config.json`, defaults to `auto`)
+   - **L3 Windows System Proxy & PAC** (`Internet Settings` registry + `AutoConfigURL`)
+   - **L4 Environment variables** (`HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`)
+   - **L5 Active proxy process port discovery + 20+ common ports with HTTP `CONNECT` & SOCKS5 protocol handshakes** — automatically detects custom ports of running proxy processes, distinguishes HTTP/Mixed from SOCKS5-only ports, and skips non-proxy management APIs such as Clash's `9090/9097` controller
+   - **L6 Active TUN/VPN adapter detection + GUI fallback dialog** — launches directly when a TUN interface is up, or opens a lightweight dialog to retry detection, enter any custom `host:port`, or choose direct/TUN launch
+2. **Automatic localization sync**: runs the self-contained runtime (`%LOCALAPPDATA%\AntigravityProxyLauncher\runtime\install.py status --json`, so deleting the extracted download folder won't break auto-sync). Automatically re-patches after official updates or dictionary changes; skips immediately when already up to date.
+3. **Seamless tray wake-up**: if Antigravity is already running and up to date, focuses/wakes the existing window without interruption; prompts before restarting when a localization sync or proxy change is needed.
+4. **Protocol-accurate launch**: sets `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` and `--proxy-server` / `--proxy-bypass-list`.
 
-1. Verifies the local proxy on `127.0.0.1:10808` (prompts if v2rayN is not running)
-2. Already running? → focuses the window and asks you to quit first (never disturbs the live session)
-3. Calls `install.py status --json`: **not localized / just after an official update → runs `install --close`
-   automatically**; already localized → skips and starts instantly
-4. Starts Antigravity with `HTTPS_PROXY` and `--proxy-server`
-
-Logs go to `%LOCALAPPDATA%\AntigravityProxyLauncher\launcher.log`; set `AGY_ZH_FORCE=1` before double-clicking to force
-a reinstall.
+Logs live at `%LOCALAPPDATA%\AntigravityProxyLauncher\launcher.log`; set `AGY_ZH_FORCE=1` to force a reinstall; double-click `proxy-config.bat` (`配置代理.bat`) anytime to change proxy settings.
 
 **Manual recovery (pick one)**:
 
-1. `python install.py install --close` (or double-click `一键汉化.bat`)
+1. `python install.py install --close` (or double-click `install.bat` / `一键汉化.bat`)
 2. Hand the README "Option 1" agent prompt to your local AI agent
 3. Settings card → "check for updates" → "open release page" when a new version appears
 
@@ -141,7 +150,7 @@ The dictionary and the DOM engine come from these excellent MIT-licensed project
 
 **Improvements made by this project**:
 
-1. **Dictionary merged and extended to 8,158 entries** — deduplicated merge of the three sources above, filling gaps
+1. **Dictionary merged and extended to 8,190 entries** — deduplicated merge of the three sources above, filling gaps
    that no single project covered (e.g. `Input Box`, `Reasoning Effort`,
    `Choose which key sends a message in the chat composer.`).
 2. **New dynamic-string rules** (not covered upstream):
@@ -190,18 +199,23 @@ be handled as regex rules in `ENGINE_EXTRA` inside `install.py`.
 
 ```
 antigravity-zhcn/
-├─ install.py                 installer: status / install / restore / build
-├─ 一键汉化.bat               one-click install (Windows)
-├─ 还原英文.bat               one-click restore (Windows)
+├─ install.py                           main installer: status / install / launcher / proxy / restore / build
+├─ launcher.py                          multi-proxy launcher deployment, shortcut backup/restore & cross-platform probe
+├─ install.bat / 一键汉化.bat            one-click install (Windows: localization + proxy launcher + shortcuts)
+├─ proxy-config.bat / 配置代理.bat       GUI proxy configuration (Windows)
+├─ restore.bat / 还原英文.bat            one-click restore (Windows: original English build & shortcuts)
 ├─ assets/
-│  ├─ dict.json               8,158-entry main dictionary
-│  ├─ overrides.json          project-level additions / overrides
-│  ├─ engine_preload.js       DOM translation engine template
-│  ├─ collector.js            untranslated-text collector (renderer)
-│  └─ agy-zh-main.js          collector sink (main process)
-├─ vendor/                    upstream MIT code: ASAR codec + main-process patches
-├─ tools/report_missing.py    gap analysis
-└─ docs/                      screenshots
+│  ├─ dict.json                         8,190-entry main dictionary
+│  ├─ overrides.json                    project-level additions / overrides
+│  ├─ engine_preload.js                 DOM translation engine template
+│  ├─ collector.js                      untranslated-text collector (renderer)
+│  └─ agy-zh-main.js                    collector sink (main process)
+├─ vendor/                              upstream MIT code: ASAR codec + main-process patches
+├─ tools/
+│  ├─ launcher/Start-Antigravity.ps1    Windows multi-proxy + auto-localization launcher
+│  ├─ report_missing.py                 gap analysis
+│  └─ publish_release.py                Release packaging & publishing
+└─ docs/                                screenshots
 ```
 
 ---

@@ -1,11 +1,12 @@
-# Antigravity 中文汉化（antigravity-zhcn）
+# Antigravity 中文汉化 + 多代理自动启动（antigravity-zhcn）
 
 **简体中文** | [English](README_EN.md)
 
-面向 **Google Antigravity 桌面版** 的简体中文汉化工具：合并三份社区词库为 **8190 条**主词典，
-配合 DOM 热翻译引擎（含 Shadow DOM、动态文案规则）、设置页内更新检查、漏翻自动收集与一键安装 / 无损还原。
+面向 **Google Antigravity 桌面版** 的简体中文汉化与多代理自动启动二合一工具：合并三份社区词库为 **8190 条**主词典，
+配合 DOM 热翻译引擎（含 Shadow DOM、动态文案规则）、设置页内更新检查、漏翻自动收集，以及 **Windows 多代理自动启动器**——
+一次安装后，**直接双击桌面 `Antigravity` 图标即可自动识别各类代理软件并保持中文汉化**（即使删掉下载解压包或官方自动升级，依然自动跟上）。
 
-已在 **Antigravity 2.36.0（Windows x64 / Electron 44.9.1）** 实测：菜单栏、全部设置分页、快捷键列表、
+已在 **Antigravity 2.37.0（Windows x64 / Electron 44.9.1）** 实测：菜单栏、全部设置分页、快捷键列表、
 模型与用量、项目设置、对话输入框均为中文，代码块与编辑器内容不被误翻。
 
 ![设置通用页：界面布局、权限、输入框、语音模式全部中文](docs/preview-settings-general.png)
@@ -26,43 +27,50 @@
 它会自己下载项目、退出客户端、完成安装、验证界面，并截图汇报：
 
 ```text
-帮我在这台电脑上安装 Google Antigravity 的简体中文汉化。直接开始执行，不要先问我权限。
+帮我在这台电脑上安装 Google Antigravity 的简体中文汉化与多代理自动启动器。直接开始执行，不要先问我权限。
 
 1. 确认系统（Windows / macOS / Linux）与 Python 3.8+；没有 Python 就先安装。
-2. 获取汉化工程（任选一种）：
+2. 获取工程（任选一种）：
    git clone https://github.com/13083940714lx-lgtm/antigravity-zhcn
    或下载 https://github.com/13083940714lx-lgtm/antigravity-zhcn/archive/refs/heads/main.zip 并解压
 3. 完全退出 Antigravity（Windows 可执行 taskkill /IM Antigravity.exe /F）。
 4. 在工程目录执行：
    Windows:        python install.py install --close
    macOS / Linux:  python3 install.py install --close
-   （之前装过旧版汉化就直接重跑，安装器是幂等的）
-5. 确认输出里有「汉化完成！」「版本: <客户端版本>」「词条: 8190」。
-6. 重新启动 Antigravity，检查菜单栏、设置页（Ctrl+,）、快捷键页是否中文，并把设置页截图给我。
-7. 第 4 步若提示找不到安装目录，用 --app-dir "<Antigravity 安装目录>" 再执行一次。
-8. 安装后界面仍为英文时，执行 python install.py status 并把输出贴给我。
-9. 需要还原英文版：python install.py restore --close。
+   （Windows 会自动完成汉化 + 部署自包含多代理启动器 + 备份并接管桌面/开始菜单 Antigravity 快捷方式；如仅需纯汉化可加 --no-launcher）
+5. 确认输出里有「汉化完成！」「版本: <客户端版本>」「词条: 8190」，以及 Windows 下的代理探测结果与快捷方式配置信息。
+6. 运行 `python install.py proxy --probe` 核实本机代理探测结果（兼容 Clash / v2rayN / NekoBox / Sing-box / Hiddify / 系统代理 / TUN）。
+7. 通过桌面 Antigravity 快捷方式启动客户端，检查菜单栏、设置页（Ctrl+,）、快捷键页是否中文，并把设置页截图给我。
+8. 第 4 步若提示找不到安装目录，用 --app-dir "<Antigravity 安装目录>" 再执行一次。
+9. 安装后有问题时，执行 python install.py status 并把输出贴给我。
+10. 需要无损还原英文版与原版快捷方式：python install.py restore --close。
 
 注意：不要删除 resources\app.asar.original.bak（官方原版备份）；不要改动我的项目与对话数据。
 ```
 
-> Agent 只需要 Python；汉化只改本地界面文案，不改账号逻辑、不上传任何数据。
+> Agent 只需要 Python；汉化只改本地界面文案，启动器只读取本机代理配置，不改账号逻辑、不上传任何数据。
 
-### 方式二：双击脚本（Windows）
+### 方式二：双击脚本（Windows，零配置推荐）
 
-1. 完全退出 Antigravity（托盘里也要退出）
-2. 双击 `一键汉化.bat`
-3. 启动 Antigravity，界面即为中文
+1. 下载最新 [Release 压缩包](https://github.com/13083940714lx-lgtm/antigravity-zhcn/releases/latest) 并解压
+2. 双击 `一键汉化.bat`（自动关闭客户端 → 完成汉化 → 部署自包含启动器 → 接管桌面/开始菜单的 `Antigravity` 快捷方式）
+3. 以后**直接双击桌面 `Antigravity` 图标**即可自动识别你当前使用的代理软件并保持中文界面（即使删除解压目录也照常工作）
+4. 如需手动指定代理端口或切回自动探测，双击 `配置代理.bat`
 
 ### 方式三：命令行（任意平台）
 
 ```bash
-python install.py status    # 查看版本、词条数、是否已汉化、漏翻收集
-python install.py install   # 安装 / 官方更新后重新打补丁
-python install.py restore   # 从备份还原官方英文原版
+python install.py status             # 查看版本、词条数、词典指纹、启动器与代理状态
+python install.py install --close    # 一键汉化 + 部署多代理启动器与快捷方式（Windows）
+python install.py install --no-launcher --close  # 仅安装汉化，不改快捷方式
+python install.py launcher           # 单独部署/刷新代理启动器与快捷方式（不重打 asar）
+python install.py proxy --probe      # 探测本机当前可用的代理软件、端口与协议
+python install.py proxy --gui        # 打开 Windows 图形代理配置窗口
+python install.py proxy --set auto   # 切换代理模式：auto | direct | http://127.0.0.1:7897 | socks5://127.0.0.1:10808
+python install.py restore --close    # 无损还原官方英文原版与原始快捷方式（加 --keep-launcher 可保留代理启动）
 ```
 
-安装前自动备份 `resources/app.asar.original.bak`，`restore` 就是把它拷回去，**无损、可反复**。
+安装前自动备份 `resources/app.asar.original.bak` 与原快捷方式 `shortcuts.backup.json`，`restore` 一键无损还原，可反复执行。
 
 ### 方式四：应用内检查更新
 
@@ -76,22 +84,30 @@ python install.py restore   # 从备份还原官方英文原版
 
 ---
 
-## 官方更新后怎么办
+## 多代理自动兼容与官方更新自动同步
 
-Antigravity 的自动更新会**直接覆盖** `resources/app.asar`，所以每次官方升级后界面都会退回英文——这是预期行为，不是汉化坏了。
+不同用户电脑上的代理软件与端口千差万别（Clash Verge、Mihomo、v2rayN、NekoBox、Sing-box、Hiddify、Karing、Shadowsocks、系统代理或 TUN 网卡），且 Antigravity 的自动更新会**直接覆盖** `resources/app.asar` 导致退回英文。
 
-**最省事的方式：用「代理启动器」双击启动，汉化自动跟上**
+本项目的 Windows 一体化启动器（`tools/launcher/Start-Antigravity.ps1`，安装时自动部署到 `%LOCALAPPDATA%\AntigravityProxyLauncher\` 并接管 `Antigravity` 快捷方式）彻底解决这两个痛点。每次双击 `Antigravity` 图标时按顺序执行：
 
-Windows 上可以做一个「代理启动 + 自动汉化」二合一快捷方式（本仓库 `tools/launcher/Start-Antigravity.ps1` 是模板，把 `$ProjectDir` 改成本机路径即可）。双击后它按顺序做四件事：
+1. **6 级多代理自动探测（兼容任意代理软件，换工具无需改配置）**：
+   - **L1 环境变量覆盖**：`AGY_PROXY`（支持 `direct` 或任意 `http://` / `socks5://` 地址）
+   - **L2 用户保存配置**：`%LOCALAPPDATA%\AntigravityProxyLauncher\config.json`（默认 `auto`；也可设为 `manual` 固定地址或 `direct` 直连/TUN）
+   - **L3 Windows 系统代理 & PAC**：读取注册表 `Internet Settings`（兼容 `host:port`、`http=...;https=...;socks=...` 及 `AutoConfigURL` PAC）
+   - **L4 系统环境变量**：`HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`
+   - **L5 代理进程端口反查 + 主流端口扫描 + 协议握手嗅探**：自动扫描运行中的代理进程（Clash / Mihomo / FlClash / v2rayN / Xray / NekoBox / NekoRay / Sing-box / Hiddify / Karing / v2rayA / Shadowsocks / Privoxy / Surge / Lantern 等，支持任意自定义端口）及 20+ 主流端口，用本地 **HTTP `CONNECT` + SOCKS5 双握手**精准区分 HTTP/Mixed 与纯 SOCKS5 代理，自动排除 Clash 9090/9097 API 面板等非代理端口
+   - **L6 TUN 虚拟网卡识别 + 图形兜底弹窗**：检测到活跃 TUN/VPN 网卡自动直连启动；若确实未开代理或用了冷门/局域网端口，弹出图形配置窗支持【重新自动探测 / 填写自定义端口并记住 / 直连或 TUN 启动】
+2. **自动同步汉化（含官方升级与词典更新）**：
+   - 调用内置运行时 `%LOCALAPPDATA%\AntigravityProxyLauncher\runtime\install.py status --json`（即使删除原解压文件夹也可用）
+   - 官方刚升级或词典指纹变化 → 自动静默重打补丁；已是最新 → 跳过，秒开
+3. **托盘无感唤起与安全重启**：
+   - 客户端已在运行且无需更新 → 原生唤起后台/托盘窗口，零打扰
+   - 客户端已在运行但需同步汉化或补挂代理 → 询问是否关闭并自动同步重启，不强制打断对话
+4. **带正确协议参数启动**：自动写入 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` 与 `--proxy-server` / `--proxy-bypass-list`
 
-1. 检查 `127.0.0.1:10808` 代理（没启动 v2rayN 会提示）
-2. 已在运行？→ 聚焦窗口并提示先退出（不打断当前会话）
-3. 调用 `install.py status --json` 判断汉化状态：**未汉化或官方刚升级 → 自动 `install --close` 重新打补丁**；已汉化 → 跳过，秒开
-4. 带 `HTTPS_PROXY` 与 `--proxy-server` 启动 Antigravity
+日志文件位于 `%LOCALAPPDATA%\AntigravityProxyLauncher\launcher.log`；临时强制重打一次汉化可设 `AGY_ZH_FORCE=1`；随时修改代理可双击 `配置代理.bat` 或运行 `python install.py proxy --gui`。
 
-日志写在 `%LOCALAPPDATA%\AntigravityProxyLauncher\launcher.log`；想强制重装一次汉化，设环境变量 `AGY_ZH_FORCE=1` 再双击。
-
-**手动方式（三选一）**：
+**手动恢复方式（三选一）**：
 
 1. `python install.py install --close`（或双击 `一键汉化.bat`）
 2. 把 README「方式一」的 Agent 提示词丢给本机 Agent
@@ -174,18 +190,23 @@ python install.py install --block-auto-update
 
 ```
 antigravity-zhcn/
-├─ install.py                 安装器：status / install / restore / build
-├─ 一键汉化.bat               Windows 双击安装
-├─ 还原英文.bat               Windows 双击还原
+├─ install.py                           主安装器：status / install / launcher / proxy / restore / build
+├─ launcher.py                          多代理启动器部署、快捷方式备份/接管/还原、跨平台代理探测
+├─ 一键汉化.bat / install.bat           Windows 一键融合安装（汉化 + 多代理启动器 + 快捷方式）
+├─ 配置代理.bat / proxy-config.bat      Windows 图形代理配置 / 恢复自动探测
+├─ 还原英文.bat / restore.bat           Windows 一键还原官方英文原版与原始快捷方式
 ├─ assets/
-│  ├─ dict.json               主词典 8190 条
-│  ├─ overrides.json          本项目增补 / 覆盖词条
-│  ├─ engine_preload.js       DOM 翻译引擎模板
-│  ├─ collector.js            漏翻收集器（渲染进程）
-│  └─ agy-zh-main.js          漏翻落盘（主进程）
-├─ vendor/                    上游 MIT 代码：ASAR 编解码 + 主进程补丁
-├─ tools/report_missing.py    漏翻分析
-└─ docs/                      截图
+│  ├─ dict.json                         主词典 8190 条
+│  ├─ overrides.json                    本项目增补 / 覆盖词条
+│  ├─ engine_preload.js                 DOM 翻译引擎模板
+│  ├─ collector.js                      漏翻收集器（渲染进程）
+│  └─ agy-zh-main.js                    漏翻落盘（主进程）
+├─ vendor/                              上游 MIT 代码：ASAR 编解码 + 主进程补丁
+├─ tools/
+│  ├─ launcher/Start-Antigravity.ps1    Windows 多代理自动启动 + 自动汉化启动器
+│  ├─ report_missing.py                 漏翻分析
+│  └─ publish_release.py                Release 打包与发布
+└─ docs/                                截图
 ```
 
 ---

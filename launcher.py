@@ -1,0 +1,507 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Antigravity 多代理自动启动 + 自动汉化启动器部署模块
+
+职责：
+  1. 在 Windows 上部署 %LOCALAPPDATA%\\AntigravityProxyLauncher\\Start-Antigravity.ps1 与自包含 runtime/
+  2. 备份并接管桌面 / 开始菜单 / 任务栏的 Antigravity.lnk（保留官方图标），实现双击即走代理 + 自动汉化
+  3. 还原快捷方式（restore 时无损恢复）
+  4. 提供跨平台的 proxy 探测 / 配置 CLI 接口
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+LAUNCHER_DIR_NAME = "AntigravityProxyLauncher"
+LAUNCHER_SCRIPT_NAME = "Start-Antigravity.ps1"
+CONFIG_NAME = "config.json"
+SHORTCUT_BACKUP_NAME = "shortcuts.backup.json"
+
+
+def launcher_dir() -> Path:
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+        return base / LAUNCHER_DIR_NAME
+    return Path.home() / ".config" / "antigravity-proxy-launcher"
+
+
+def config_path() -> Path:
+    return launcher_dir() / CONFIG_NAME
+
+
+def shortcut_backup_path() -> Path:
+    return launcher_dir() / SHORTCUT_BACKUP_NAME
+
+
+def runtime_dir() -> Path:
+    return launcher_dir() / "runtime"
+
+
+def launcher_script_path() -> Path:
+    return launcher_dir() / LAUNCHER_SCRIPT_NAME
+
+
+def load_config() -> dict[str, Any]:
+    cfg: dict[str, Any] = {
+        "proxyMode": "auto",
+        "proxyUrl": "",
+        "lastWorkingProxy": "",
+        "proxyBypass": "localhost;127.0.0.1;[::1];<local>",
+        "appPath": "",
+        "sourceDir": "",
+        "runtimeDir": str(runtime_dir()),
+        "pythonPath": "",
+        "autoLocalize": True,
+        "extraArgs": ["--remote-debugging-port=0"],
+    }
+    p = config_path()
+    if p.is_file():
+        try:
+            loaded = json.loads(p.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                cfg.update(loaded)
+        except Exception:
+            pass
+    return cfg
+
+
+def save_config(cfg: dict[str, Any]) -> Path:
+    d = launcher_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    p = config_path()
+    p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return p
+
+
+def _write_ps1_with_bom(src: Path, dst: Path) -> None:
+    """Windows PowerShell 5.1 需要 UTF-8 BOM 才能无误解析中文字符串与引号。"""
+    text = src.read_text(encoding="utf-8-sig")
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+
+
+def _sync_runtime(root_dir: Path, dst_runtime: Path) -> None:
+    """把运行期必需文件同步到固定目录，避免用户删掉下载解压包后自动汉化失效。"""
+    dst_runtime.mkdir(parents=True, exist_ok=True)
+    for fname in ("install.py", "launcher.py"):
+        src = root_dir / fname
+        if src.is_file():
+            shutil.copy2(src, dst_runtime / fname)
+
+    for sub in ("assets", "vendor"):
+        src_dir = root_dir / sub
+        if not src_dir.is_dir():
+            continue
+        for f in sorted(src_dir.rglob("*")):
+            if not f.is_file() or "__pycache__" in f.parts or f.suffix == ".pyc":
+                continue
+            rel = f.relative_to(root_dir)
+            out = dst_runtime / rel
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, out)
+
+
+def parse_proxy_spec(spec: str) -> tuple[str, str]:
+    """把用户输入的 proxy 参数标准化为 (proxyMode, proxyUrl)。"""
+    s = spec.strip()
+    low = s.lower()
+    if not s or low == "auto":
+        return "auto", ""
+    if low in ("direct", "none", "off", "tun"):
+        return "direct", ""
+    if "://" not in s:
+        s = "http://" + s
+    return "manual", s
+
+
+def _powershell_exe() -> str:
+    sys_root = os.environ.get("SystemRoot", r"C:\Windows")
+    candidate = Path(sys_root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    return str(candidate) if candidate.is_file() else "powershell.exe"
+
+
+def _run_ps(script: str, payload: dict[str, Any] | None = None, timeout: int = 30) -> subprocess.CompletedProcess:
+    """用 UTF-16LE EncodedCommand + Base64 UTF-8 payload 调用 PowerShell，彻底规避中文/引号/空格转义问题。"""
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    env = os.environ.copy()
+    if payload is not None:
+        env["AGY_PS_PAYLOAD_B64"] = base64.b64encode(
+            json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        ).decode("ascii")
+    return subprocess.run(
+        [_powershell_exe(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=timeout,
+    )
+
+
+def _is_launcher_shortcut(target: str, args: str) -> bool:
+    return (
+        "powershell" in target.lower()
+        and LAUNCHER_SCRIPT_NAME.lower() in args.lower()
+    )
+
+
+def _configure_windows_shortcuts(app_exe: Path, script_path: Path) -> list[dict[str, str]]:
+    """备份并接管桌面 / 开始菜单 / 任务栏中的 Antigravity 快捷方式。"""
+    ps_exe = _powershell_exe()
+    ps_args = f'-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{script_path}"'
+    icon_loc = f"{app_exe},0"
+    work_dir = str(app_exe.parent)
+
+    backup_file = shortcut_backup_path()
+    backup_data: dict[str, Any] = {}
+    if backup_file.is_file():
+        try:
+            backup_data = json.loads(backup_file.read_text(encoding="utf-8-sig"))
+        except Exception:
+            backup_data = {}
+
+    ps_code = r"""
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$cfg = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:AGY_PS_PAYLOAD_B64)) | ConvertFrom-Json
+$sh = New-Object -ComObject WScript.Shell
+$desktop = [Environment]::GetFolderPath('Desktop')
+$startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+$taskbar = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+
+$targets = @((Join-Path $desktop 'Antigravity.lnk'))
+
+foreach ($dir in @($desktop, $startMenu, $taskbar)) {
+    if (-not (Test-Path -LiteralPath $dir)) { continue }
+    $found = Get-ChildItem -LiteralPath $dir -Recurse -Filter '*Antigravity*.lnk' -ErrorAction SilentlyContinue
+    foreach ($f in $found) {
+        if ($targets -notcontains $f.FullName) {
+            $targets += $f.FullName
+        }
+    }
+}
+
+$results = @()
+foreach ($lnkPath in $targets) {
+    $existed = Test-Path -LiteralPath $lnkPath
+    $orig = $null
+    if ($existed) {
+        $sc = $sh.CreateShortcut($lnkPath)
+        $t = [string]$sc.TargetPath
+        $a = [string]$sc.Arguments
+        $isAgy = ($t -ieq $cfg.appExe) -or ($t -match 'Antigravity\.exe$')
+        $isLauncher = ($t -match 'powershell\.exe$') -and ($a -match 'Start-Antigravity\.ps1')
+        if (-not $isAgy -and -not $isLauncher) {
+            continue
+        }
+        $orig = [ordered]@{
+            target = $t
+            arguments = $a
+            workingDirectory = [string]$sc.WorkingDirectory
+            iconLocation = [string]$sc.IconLocation
+            windowStyle = [int]$sc.WindowStyle
+            description = [string]$sc.Description
+        }
+    } else {
+        $sc = $sh.CreateShortcut($lnkPath)
+    }
+    $sc.TargetPath = [string]$cfg.psExe
+    $sc.Arguments = [string]$cfg.psArgs
+    $sc.WorkingDirectory = [string]$cfg.workDir
+    $sc.IconLocation = [string]$cfg.iconLoc
+    $sc.WindowStyle = 7
+    $sc.Description = 'Antigravity (自动代理 + 自动汉化)'
+    $sc.Save()
+    $results += [ordered]@{
+        path = [string]$lnkPath
+        created = [bool](-not $existed)
+        original = $orig
+    }
+}
+Write-Output (ConvertTo-Json -InputObject $results -Depth 5)
+"""
+    proc = _run_ps(
+        ps_code,
+        payload={
+            "psExe": ps_exe,
+            "psArgs": ps_args,
+            "iconLoc": icon_loc,
+            "workDir": work_dir,
+            "appExe": str(app_exe),
+        },
+        timeout=30,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"配置快捷方式失败: {proc.stderr.strip() or proc.stdout.strip()}")
+
+    raw = proc.stdout.strip()
+    items = json.loads(raw) if raw else []
+    if isinstance(items, dict):
+        items = [items]
+
+    updated: list[dict[str, str]] = []
+    for item in items:
+        lnk = item["path"]
+        orig = item.get("original")
+        created = bool(item.get("created"))
+        # 仅在首次备份时记录原始目标（且不把启动器自身覆盖为“原版目标”）
+        if lnk not in backup_data:
+            if created:
+                backup_data[lnk] = {"createdByLauncher": True}
+            elif orig and not _is_launcher_shortcut(orig.get("target", ""), orig.get("arguments", "")):
+                backup_data[lnk] = {"createdByLauncher": False, **orig}
+            elif Path(lnk).name.lower() == "antigravity.lnk":
+                # 兜底：若原本已被旧启动器接管但缺少备份，记录标准官方原版目标以便 restore 还原
+                backup_data[lnk] = {
+                    "createdByLauncher": False,
+                    "target": str(app_exe),
+                    "arguments": "--remote-debugging-port=0",
+                    "workingDirectory": str(app_exe.parent),
+                    "iconLocation": f"{app_exe},0",
+                    "windowStyle": 1,
+                    "description": "",
+                }
+        updated.append({"path": lnk, "action": "created" if created else "updated"})
+
+    backup_file.parent.mkdir(parents=True, exist_ok=True)
+    backup_file.write_text(json.dumps(backup_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return updated
+
+
+def restore_shortcuts(app_exe: Path | None = None) -> list[str]:
+    """根据备份还原所有被接管的 Antigravity 快捷方式。"""
+    if os.name != "nt":
+        return []
+    backup_file = shortcut_backup_path()
+    if not backup_file.is_file():
+        return []
+    try:
+        backup_data = json.loads(backup_file.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return []
+    if not isinstance(backup_data, dict) or not backup_data:
+        return []
+
+    ps_restore = r"""
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$p = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:AGY_PS_PAYLOAD_B64)) | ConvertFrom-Json
+$sh = New-Object -ComObject WScript.Shell
+$sc = $sh.CreateShortcut([string]$p.lnk)
+$sc.TargetPath = [string]$p.target
+$sc.Arguments = [string]$p.args
+$sc.WorkingDirectory = [string]$p.workdir
+$sc.IconLocation = [string]$p.icon
+$sc.WindowStyle = [int]$p.winStyle
+$sc.Description = [string]$p.desc
+$sc.Save()
+"""
+    restored: list[str] = []
+    for lnk_str, meta in backup_data.items():
+        lnk = Path(lnk_str)
+        if not lnk.exists():
+            continue
+        if meta.get("createdByLauncher"):
+            if app_exe and app_exe.is_file():
+                target = str(app_exe)
+                args = "--remote-debugging-port=0"
+                workdir = str(app_exe.parent)
+                icon = f"{app_exe},0"
+                win_style = 1
+                desc = ""
+            else:
+                continue
+        else:
+            target = str(meta.get("target") or (app_exe if app_exe else ""))
+            if not target:
+                continue
+            args = str(meta.get("arguments") or "")
+            workdir = str(meta.get("workingDirectory") or Path(target).parent)
+            icon = str(meta.get("iconLocation") or f"{target},0")
+            win_style = int(meta.get("windowStyle") or 1)
+            desc = str(meta.get("description") or "")
+
+        proc = _run_ps(
+            ps_restore,
+            payload={
+                "lnk": str(lnk),
+                "target": target,
+                "args": args,
+                "workdir": workdir,
+                "icon": icon,
+                "winStyle": win_style,
+                "desc": desc,
+            },
+            timeout=20,
+        )
+        if proc.returncode == 0:
+            restored.append(str(lnk))
+    return restored
+
+
+def probe_proxy_windows(script_path: Path | None = None, proxy_override: str = "") -> dict[str, Any] | None:
+    """调用 Start-Antigravity.ps1 -ProbeOnly 获取完整探测 JSON。"""
+    if os.name != "nt":
+        return None
+    ps1 = script_path or launcher_script_path()
+    if not ps1.is_file():
+        return None
+    cmd = [_powershell_exe(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1), "-ProbeOnly"]
+    if proxy_override:
+        cmd.extend(["-Proxy", proxy_override])
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=25)
+    if proc.returncode != 0:
+        return None
+    raw = proc.stdout.strip()
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except Exception:
+        return None
+
+
+def probe_proxy_cross_platform() -> list[dict[str, Any]]:
+    """非 Windows 平台的轻量代理探测（环境变量 + 常见本地代理端口）。"""
+    found: list[dict[str, Any]] = []
+    for k in ("AGY_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"):
+        v = os.environ.get(k)
+        if v:
+            found.append({"source": f"env:{k}", "url": v})
+
+    common_ports = [
+        (7897, "Clash Verge/Mihomo"),
+        (7890, "Clash/Mihomo"),
+        (10808, "v2rayN/Xray"),
+        (10809, "v2rayN HTTP"),
+        (2080, "NekoBox/NekoRay"),
+        (12334, "Hiddify"),
+        (6152, "Surge/ClashX"),
+        (1080, "Shadowsocks/SOCKS"),
+    ]
+    for port, label in common_ports:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.12) as s:
+                s.settimeout(0.18)
+                s.sendall(b"CONNECT 127.0.0.1:1 HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n")
+                resp = s.recv(64).decode("ascii", "ignore")
+                if resp.startswith("HTTP/1.") and not any(c in resp[:15] for c in (" 400", " 401", " 404", " 405", " 501")):
+                    found.append({"source": f"port:{port}({label})", "url": f"http://127.0.0.1:{port}"})
+                    continue
+        except OSError:
+            continue
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.12) as s:
+                s.settimeout(0.18)
+                s.sendall(b"\x05\x01\x00")
+                resp = s.recv(4)
+                if len(resp) >= 2 and resp[0] == 5 and resp[1] in (0, 2):
+                    found.append({"source": f"port:{port}({label})", "url": f"socks5://127.0.0.1:{port}"})
+        except OSError:
+            pass
+    return found
+
+
+def open_proxy_gui(root_dir: Path) -> int:
+    if os.name != "nt":
+        print("图形代理配置窗仅支持 Windows；macOS / Linux 请使用 `python3 install.py proxy --probe` 查看推荐代理命令。")
+        return 0
+    ps1 = launcher_script_path()
+    if not ps1.is_file():
+        src = root_dir / "tools" / "launcher" / LAUNCHER_SCRIPT_NAME
+        if src.is_file():
+            _write_ps1_with_bom(src, ps1)
+    if not ps1.is_file():
+        raise SystemExit(f"未找到启动器脚本: {ps1}")
+    proc = subprocess.run(
+        [_powershell_exe(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1), "-Configure"],
+        timeout=600,
+    )
+    return proc.returncode
+
+
+def install_launcher(
+    root_dir: Path,
+    app_exe: Path | None,
+    proxy_spec: str | None = None,
+    take_over_shortcuts: bool = True,
+) -> dict[str, Any]:
+    """部署自包含代理启动器、同步汉化 runtime，并接管 Windows 快捷方式。"""
+    if os.name != "nt":
+        return {"supported": False, "reason": "non-windows"}
+
+    src_ps1 = root_dir / "tools" / "launcher" / LAUNCHER_SCRIPT_NAME
+    if not src_ps1.is_file():
+        raise FileNotFoundError(f"找不到启动器模板: {src_ps1}")
+
+    dst_dir = launcher_dir()
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    dst_ps1 = launcher_script_path()
+    orig_bak = dst_dir / (LAUNCHER_SCRIPT_NAME + ".orig")
+    if dst_ps1.is_file() and not orig_bak.is_file():
+        shutil.copy2(dst_ps1, orig_bak)
+    _write_ps1_with_bom(src_ps1, dst_ps1)
+
+    dst_rt = runtime_dir()
+    # 若当前是从 runtime 自身执行，跳过自复制
+    if root_dir.resolve() != dst_rt.resolve():
+        _sync_runtime(root_dir, dst_rt)
+
+    cfg = load_config()
+    if app_exe and app_exe.is_file():
+        cfg["appPath"] = str(app_exe)
+    if root_dir.resolve() != dst_rt.resolve():
+        cfg["sourceDir"] = str(root_dir.resolve())
+    cfg["runtimeDir"] = str(dst_rt)
+    py_exe = Path(sys.executable)
+    if py_exe.is_file() and "WindowsApps" not in str(py_exe):
+        cfg["pythonPath"] = str(py_exe)
+
+    if proxy_spec is not None:
+        mode, url = parse_proxy_spec(proxy_spec)
+        cfg["proxyMode"] = mode
+        cfg["proxyUrl"] = url
+    save_config(cfg)
+
+    shortcuts: list[dict[str, str]] = []
+    if take_over_shortcuts and app_exe and app_exe.is_file():
+        shortcuts = _configure_windows_shortcuts(app_exe, dst_ps1)
+
+    probe = probe_proxy_windows(dst_ps1)
+    return {
+        "supported": True,
+        "launcherDir": str(dst_dir),
+        "scriptPath": str(dst_ps1),
+        "runtimeDir": str(dst_rt),
+        "configPath": str(config_path()),
+        "proxyMode": cfg["proxyMode"],
+        "proxyUrl": cfg["proxyUrl"],
+        "shortcuts": shortcuts,
+        "probe": (probe or {}).get("proxy"),
+    }
+
+
+def launcher_status() -> dict[str, Any]:
+    cfg = load_config()
+    return {
+        "installed": launcher_script_path().is_file(),
+        "launcherDir": str(launcher_dir()),
+        "scriptPath": str(launcher_script_path()),
+        "configPath": str(config_path()),
+        "runtimeExists": (runtime_dir() / "install.py").is_file(),
+        "proxyMode": cfg.get("proxyMode", "auto"),
+        "proxyUrl": cfg.get("proxyUrl", ""),
+        "lastWorkingProxy": cfg.get("lastWorkingProxy", ""),
+    }
