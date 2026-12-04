@@ -8,7 +8,7 @@ It merges three community dictionaries into an **8,226-entry** main dictionary, 
 launcher — install once, then **double-click the normal `Antigravity` icon to launch through your active proxy software,
 stay localized automatically, and switch Google accounts right from the left sidebar**.
 
-Verified on **Antigravity 2.37.0 (Windows x64 / Electron 44.9.1)**: menu bar, every settings page, keyboard shortcut list,
+Verified on **Antigravity 2.38.0 (Windows x64 / Electron 44.9.1)**: automatically re-localizes in ~5s on double-click after official updates; menu bar, every settings page, keyboard shortcut list,
 model & quota page, project settings and the chat composer are all Chinese, while code blocks and editor content are left untouched.
 
 ![Settings — General: layout, permissions, input box and voice are all Chinese](docs/preview-settings-general.png)

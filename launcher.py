@@ -26,6 +26,9 @@ from typing import Any
 
 LAUNCHER_DIR_NAME = "AntigravityProxyLauncher"
 LAUNCHER_SCRIPT_NAME = "Start-Antigravity.ps1"
+HEAL_VBS_NAME = "Heal-Shortcuts.vbs"
+SHORTCUT_STATE_NAME = "shortcuts.state"
+HEAL_TASK_NAME = "AntigravityProxyLauncher-Heal"
 CONFIG_NAME = "config.json"
 SHORTCUT_BACKUP_NAME = "shortcuts.backup.json"
 
@@ -201,6 +204,7 @@ foreach ($lnkPath in $targets) {
     $existed = Test-Path -LiteralPath $lnkPath
     $orig = $null
     if ($existed) {
+        try { Set-ItemProperty -LiteralPath $lnkPath -Name IsReadOnly -Value $false -ErrorAction SilentlyContinue } catch { }
         $sc = $sh.CreateShortcut($lnkPath)
         $t = [string]$sc.TargetPath
         $a = [string]$sc.Arguments
@@ -227,6 +231,8 @@ foreach ($lnkPath in $targets) {
     $sc.WindowStyle = 7
     $sc.Description = 'Antigravity (自动代理 + 自动汉化)'
     $sc.Save()
+    # 设为只读：阻止官方 NSIS 更新安装器 (CreateShortCut / IPersistFile::Save) 将快捷方式覆盖回 Antigravity.exe
+    try { Set-ItemProperty -LiteralPath $lnkPath -Name IsReadOnly -Value $true -ErrorAction SilentlyContinue } catch { }
     $results += [ordered]@{
         path = [string]$lnkPath
         created = [bool](-not $existed)
@@ -283,10 +289,108 @@ Write-Output (ConvertTo-Json -InputObject $results -Depth 5)
     return updated
 
 
+def _deploy_shortcut_healer(app_exe: Path, script_path: Path) -> None:
+    """部署零黑框 VBScript 快捷方式自愈器与免管理员用户级计划任务（双保险防 NSIS 覆盖）。"""
+    d = launcher_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    state_file = d / SHORTCUT_STATE_NAME
+    state_file.write_text("1", encoding="ascii")
+
+    ps_exe = _powershell_exe()
+    ps_args_vbs = f'-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{script_path}""'
+    app_exe_str = str(app_exe)
+    work_dir_str = str(app_exe.parent)
+
+    vbs_code = f'''Option Explicit
+On Error Resume Next
+Dim fso, sh, stateFile, stateTxt
+Set fso = CreateObject("Scripting.FileSystemObject")
+stateFile = "{state_file}"
+If fso.FileExists(stateFile) Then
+    stateTxt = Trim(fso.OpenTextFile(stateFile, 1, False).ReadAll())
+    If stateTxt = "0" Then WScript.Quit 0
+End If
+
+Set sh = CreateObject("WScript.Shell")
+Dim desktop, startMenu, taskbar, paths(4), i, p, sc, t, a, fObj
+desktop = sh.SpecialFolders("Desktop")
+startMenu = sh.ExpandEnvironmentStrings("%APPDATA%") & "\\Microsoft\\Windows\\Start Menu\\Programs"
+taskbar = sh.ExpandEnvironmentStrings("%APPDATA%") & "\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar"
+
+paths(0) = desktop & "\\Antigravity.lnk"
+paths(1) = startMenu & "\\Antigravity.lnk"
+paths(2) = startMenu & "\\Antigravity\\Antigravity.lnk"
+paths(3) = taskbar & "\\Antigravity.lnk"
+paths(4) = desktop & "\\Antigravity（代理启动）.lnk"
+
+For i = 0 To 4
+    p = paths(i)
+    If fso.FileExists(p) Then
+        Set sc = sh.CreateShortcut(p)
+        t = LCase(Trim(sc.TargetPath))
+        a = LCase(Trim(sc.Arguments))
+        If Right(t, 16) = "\\antigravity.exe" Or t = "antigravity.exe" Then
+            Set fObj = fso.GetFile(p)
+            If (fObj.Attributes And 1) <> 0 Then fObj.Attributes = fObj.Attributes And (Not 1)
+            sc.TargetPath = "{ps_exe}"
+            sc.Arguments = "{ps_args_vbs}"
+            sc.WorkingDirectory = "{work_dir_str}"
+            sc.IconLocation = "{app_exe_str},0"
+            sc.WindowStyle = 7
+            sc.Description = "Antigravity (自动代理 + 自动汉化)"
+            sc.Save
+            Set fObj = fso.GetFile(p)
+            fObj.Attributes = fObj.Attributes Or 1
+        ElseIf InStr(a, "start-antigravity.ps1") > 0 Then
+            Set fObj = fso.GetFile(p)
+            If (fObj.Attributes And 1) = 0 Then fObj.Attributes = fObj.Attributes Or 1
+        End If
+    End If
+Next
+'''
+    vbs_path = d / HEAL_VBS_NAME
+    # wscript.exe 原生支持 UTF-16LE BOM，彻底兼容含中文括号/空格的用户目录名
+    vbs_path.write_bytes(b"\xff\xfe" + vbs_code.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le"))
+
+    sys_root = os.environ.get("SystemRoot", r"C:\Windows")
+    wscript_exe = Path(sys_root) / "System32" / "wscript.exe"
+    wscript_str = str(wscript_exe) if wscript_exe.is_file() else "wscript.exe"
+    tr = f'"{wscript_str}" //B //NoLogo "{vbs_path}"'
+    try:
+        subprocess.run(
+            ["schtasks", "/Create", "/SC", "MINUTE", "/MO", "5", "/TN", HEAL_TASK_NAME, "/TR", tr, "/F"],
+            capture_output=True,
+            timeout=15,
+        )
+    except Exception:
+        pass
+
+
+def _disable_shortcut_healer() -> None:
+    """停用快捷方式自愈计划任务（restore / uninstall 时调用）。"""
+    if os.name != "nt":
+        return
+    try:
+        state_file = launcher_dir() / SHORTCUT_STATE_NAME
+        if launcher_dir().is_dir():
+            state_file.write_text("0", encoding="ascii")
+    except Exception:
+        pass
+    try:
+        subprocess.run(
+            ["schtasks", "/Delete", "/TN", HEAL_TASK_NAME, "/F"],
+            capture_output=True,
+            timeout=15,
+        )
+    except Exception:
+        pass
+
+
 def restore_shortcuts(app_exe: Path | None = None) -> list[str]:
     """根据备份还原所有被接管的 Antigravity 快捷方式。"""
     if os.name != "nt":
         return []
+    _disable_shortcut_healer()
     backup_file = shortcut_backup_path()
     if not backup_file.is_file():
         return []
@@ -301,6 +405,9 @@ def restore_shortcuts(app_exe: Path | None = None) -> list[str]:
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $p = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:AGY_PS_PAYLOAD_B64)) | ConvertFrom-Json
+if (Test-Path -LiteralPath ([string]$p.lnk)) {
+    try { Set-ItemProperty -LiteralPath ([string]$p.lnk) -Name IsReadOnly -Value $false -ErrorAction SilentlyContinue } catch { }
+}
 $sh = New-Object -ComObject WScript.Shell
 $sc = $sh.CreateShortcut([string]$p.lnk)
 $sc.TargetPath = [string]$p.target
@@ -481,6 +588,7 @@ def install_launcher(
     shortcuts: list[dict[str, str]] = []
     if take_over_shortcuts and app_exe and app_exe.is_file():
         shortcuts = _configure_windows_shortcuts(app_exe, dst_ps1)
+        _deploy_shortcut_healer(app_exe, dst_ps1)
 
     probe = probe_proxy_windows(dst_ps1)
     return {

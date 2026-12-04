@@ -69,6 +69,60 @@ app.on('will-quit', () => {
   } catch (_e) { /* ignore */ }
 });
 
+// Windows 官方自动更新接力：当用户在应用内点击「重启以应用更新」(quitAndInstall) 时，
+// 拉起独立后台守护进程，等 NSIS 覆盖安装完成后自动修复被重置的快捷方式并同步新版中文汉化。
+if (process.platform === 'win32' && app && typeof app.whenReady === 'function') {
+  app.whenReady().then(() => {
+    setTimeout(() => {
+      try {
+        const eu = require('electron-updater');
+        const au = eu && eu.autoUpdater;
+        if (!au || au.__agyZhUpdateHooked) return;
+        au.__agyZhUpdateHooked = true;
+        let watcherSpawned = false;
+        const spawnPostUpdateWatcher = () => {
+          if (watcherSpawned) return;
+          const localAppData = process.env.LOCALAPPDATA || '';
+          if (!localAppData) return;
+          const ps1 = path.join(localAppData, 'AntigravityProxyLauncher', 'Start-Antigravity.ps1');
+          if (!fs.existsSync(ps1)) return;
+          const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+          const psExe = path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+          watcherSpawned = true;
+          const { spawn } = require('child_process');
+          const child = spawn(
+            fs.existsSync(psExe) ? psExe : 'powershell.exe',
+            [
+              '-NoProfile',
+              '-ExecutionPolicy',
+              'Bypass',
+              '-WindowStyle',
+              'Hidden',
+              '-File',
+              ps1,
+              '-PostUpdateWatch',
+              '-ParentPid',
+              String(process.pid),
+            ],
+            { detached: true, stdio: 'ignore', windowsHide: true }
+          );
+          child.unref();
+        };
+        if (typeof au.on === 'function') {
+          au.on('before-quit-for-update', spawnPostUpdateWatcher);
+        }
+        if (typeof au.quitAndInstall === 'function') {
+          const origQuitAndInstall = au.quitAndInstall.bind(au);
+          au.quitAndInstall = function (...args) {
+            try { spawnPostUpdateWatcher(); } catch (_e) { /* ignore */ }
+            return origQuitAndInstall(...args);
+          };
+        }
+      } catch (_e) { /* electron-updater unavailable in dev mode */ }
+    }, 3000);
+  });
+}
+
 try {
   require('./agy-accounts-main.js');
 } catch (err) {

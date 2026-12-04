@@ -426,15 +426,18 @@ def patch_main_module(dist_dir: Path) -> list[str]:
     text = main_path.read_text(encoding="utf-8")
     marker = "require('./agy-zh-main.js')"
     if marker not in text:
-        anchor = "'use strict';\n"
-        if anchor not in text:
-            anchor = '"use strict";\n'
-        if anchor not in text:
-            raise SystemExit("main.js 结构变化：找不到 'use strict' 锚点")
-        inject = anchor + marker + ";\n"
-        main_path.write_text(text.replace(anchor, inject, 1), encoding="utf-8")
+        strict_m = re.search(r"""^(['"]use strict['"];\r?\n)""", text)
+        if strict_m:
+            anchor = strict_m.group(1)
+            eol = "\r\n" if anchor.endswith("\r\n") else "\n"
+            main_path.write_text(text[: strict_m.end()] + marker + ";" + eol + text[strict_m.end() :], encoding="utf-8")
+        else:
+            main_path.write_text(f"'use strict';\n{marker};\n" + text, encoding="utf-8")
 
-    patch_main_accounts_host(dist_dir)
+    try:
+        patch_main_accounts_host(dist_dir)
+    except Exception as exc:
+        print(f"  ! 提示：注入热重启桥异常（自动降级整应用重启模式）：{exc}")
     return added
 
 
@@ -533,7 +536,8 @@ def build_localized(
             print("      未找到 Node.js，跳过语法校验（不影响安装结果）")
 
         print("[4/5] 重新打包 asar…")
-        pack_asar(extracted, packed, unpack_dirs=UNPACK_DIRS, unpack_files=unpacked_files)
+        effective_unpack_dirs = () if unpacked_files else UNPACK_DIRS
+        pack_asar(extracted, packed, unpack_dirs=effective_unpack_dirs, unpack_files=unpacked_files)
         _h, _b, _count = read_header(packed)
         new_unpacked = collect_unpacked_paths(_h)
         if unpacked_files and new_unpacked != unpacked_files:
@@ -587,10 +591,11 @@ def antigravity_running() -> bool:
 def close_antigravity() -> None:
     print("[关闭] 正在退出 Antigravity…")
     if os.name == "nt":
-        subprocess.run(["taskkill", "/IM", "Antigravity.exe", "/F"], capture_output=True, timeout=30)
+        subprocess.run(["taskkill", "/IM", "Antigravity.exe", "/T", "/F"], capture_output=True, timeout=30)
+        subprocess.run(["taskkill", "/IM", "language_server.exe", "/F"], capture_output=True, timeout=15)
     else:
         subprocess.run(["pkill", "-f", "Antigravity"], capture_output=True, timeout=30)
-    for _ in range(15):
+    for _ in range(25):
         if not antigravity_running():
             break
         time.sleep(0.2)
@@ -600,9 +605,16 @@ def close_antigravity() -> None:
 
 def deploy(built_asar: Path, built_unpacked: Path | None, target_asar: Path) -> None:
     target_unpacked = target_asar.with_name(target_asar.name + ".unpacked")
-    try:
-        shutil.copy2(built_asar, target_asar)
-    except PermissionError:
+    last_err: Exception | None = None
+    for attempt in range(12):
+        try:
+            shutil.copy2(built_asar, target_asar)
+            last_err = None
+            break
+        except PermissionError as exc:
+            last_err = exc
+            time.sleep(0.5)
+    if last_err is not None:
         raise SystemExit("写入 app.asar 失败：请完全退出 Antigravity 后重试（或加 --close）。")
     if built_unpacked and built_unpacked.exists():
         shutil.copytree(built_unpacked, target_unpacked, symlinks=True, dirs_exist_ok=True)

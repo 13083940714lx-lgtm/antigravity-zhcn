@@ -15,6 +15,9 @@ param(
     [switch]$Configure,
     [switch]$SkipLocalize,
     [switch]$ForceLocalize,
+    [switch]$PostUpdateWatch,
+    [switch]$RepairShortcuts,
+    [int]$ParentPid = 0,
     [string]$Proxy = '',
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$PassThruArgs = @()
@@ -138,25 +141,32 @@ function Resolve-AppPath($Cfg) {
 
 function Resolve-InstallPy($Cfg) {
     $candidates = New-Object System.Collections.Generic.List[string]
-    if ($Cfg.sourceDir) {
-        $candidates.Add((Join-Path ([string]$Cfg.sourceDir) 'install.py'))
-    }
     if ($Cfg.runtimeDir) {
         $candidates.Add((Join-Path ([string]$Cfg.runtimeDir) 'install.py'))
     }
     $candidates.Add((Join-Path $RuntimeDir 'install.py'))
+    if ($Cfg.sourceDir) {
+        $candidates.Add((Join-Path ([string]$Cfg.sourceDir) 'install.py'))
+    }
     if ($PSScriptRoot) {
         $candidates.Add((Join-Path $PSScriptRoot 'runtime\install.py'))
         $candidates.Add((Join-Path $PSScriptRoot '..\..\install.py'))
     }
+    $bestPath = $null
+    $bestTime = [datetime]::MinValue
     foreach ($p in $candidates) {
         try {
             if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) {
-                return (Resolve-Path -LiteralPath $p).Path
+                $rp = (Resolve-Path -LiteralPath $p).Path
+                $wt = (Get-Item -LiteralPath $rp).LastWriteTimeUtc
+                if (-not $bestPath -or $wt -gt $bestTime) {
+                    $bestPath = $rp
+                    $bestTime = $wt
+                }
             }
         } catch { }
     }
-    return $null
+    return $bestPath
 }
 
 function Test-RealPython([string]$ExePath) {
@@ -176,7 +186,7 @@ function Resolve-Python($Cfg) {
     if ($Cfg.pythonPath -and (Test-RealPython ([string]$Cfg.pythonPath))) {
         return [string]$Cfg.pythonPath
     }
-    foreach ($name in @('python', 'python3', 'py')) {
+    foreach ($name in @('python', 'python3')) {
         $cmds = Get-Command $name -All -ErrorAction SilentlyContinue
         foreach ($cmd in $cmds) {
             if ($cmd.Source -and (Test-RealPython $cmd.Source)) {
@@ -186,6 +196,7 @@ function Resolve-Python($Cfg) {
     }
     $globs = @(
         (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python*\python.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Python\pythoncore-*\python.exe'),
         'C:\Python*\python.exe',
         (Join-Path $env:USERPROFILE '.dsh\dsh-runtimes\*\*\python.exe'),
         (Join-Path $env:USERPROFILE '.dsh\dsh-runtimes\*\python.exe')
@@ -758,14 +769,123 @@ function Get-MainAntigravityProcess([string]$AppPath) {
     return $null
 }
 
+function Invoke-PythonClean([string]$PythonExe, [string[]]$ArgumentList, [int]$TimeoutMs = 120000) {
+    # 使用 System.Diagnostics.Process 捕获 UTF-8 输出，彻底规避 Windows PowerShell 5.1 下
+    # $ErrorActionPreference='Stop' + 2>&1 把任意 stderr 提升为 NativeCommandError 终止异常的问题
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $PythonExe
+    $quoted = foreach ($a in $ArgumentList) {
+        if ($a -match '[\s"]') { '"' + ($a -replace '"', '\"') + '"' } else { $a }
+    }
+    $psi.Arguments = ($quoted -join ' ')
+    $psi.WorkingDirectory = Split-Path -Parent $ArgumentList[0]
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $psi.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
+    $psi.EnvironmentVariables['PYTHONUTF8'] = '1'
+
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo = $psi
+    [void]$proc.Start()
+    $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+    $stderrTask = $proc.StandardError.ReadToEndAsync()
+    if (-not $proc.WaitForExit($TimeoutMs)) {
+        try { $proc.Kill() } catch { }
+        return [pscustomobject]@{ ExitCode = 124; StdOut = ''; StdErr = 'timeout' }
+    }
+    $proc.WaitForExit()
+    return [pscustomobject]@{
+        ExitCode = [int]$proc.ExitCode
+        StdOut   = [string]$stdoutTask.Result
+        StdErr   = [string]$stderrTask.Result
+    }
+}
+
+function Invoke-HealShortcuts {
+    try {
+        $vbs = Join-Path $LauncherDir 'Heal-Shortcuts.vbs'
+        if (Test-Path -LiteralPath $vbs -PathType Leaf) {
+            $wsExe = Join-Path $env:SystemRoot 'System32\wscript.exe'
+            if (-not (Test-Path -LiteralPath $wsExe)) { $wsExe = 'wscript.exe' }
+            $p = Start-Process -FilePath $wsExe -ArgumentList @('//B', '//NoLogo', "`"$vbs`"") -WindowStyle Hidden -PassThru
+            [void]$p.WaitForExit(4000)
+        }
+    } catch { }
+}
+
+function Show-SyncBanner([string]$DetailText) {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+        Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
+        $f = New-Object System.Windows.Forms.Form
+        $f.Text = 'Antigravity 自动汉化同步'
+        $f.Size = New-Object System.Drawing.Size(460, 118)
+        $f.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+        $f.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+        $f.MaximizeBox = $false
+        $f.MinimizeBox = $false
+        $f.ControlBox = $false
+        $f.TopMost = $true
+        $f.BackColor = [System.Drawing.Color]::FromArgb(18, 25, 42)
+
+        $lbl1 = New-Object System.Windows.Forms.Label
+        $lbl1.Location = New-Object System.Drawing.Point(22, 20)
+        $lbl1.Size = New-Object System.Drawing.Size(416, 28)
+        $lbl1.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 11, [System.Drawing.FontStyle]::Bold)
+        $lbl1.ForeColor = [System.Drawing.Color]::FromArgb(241, 245, 249)
+        $lbl1.Text = '正在自动同步中文汉化与多账号组件…'
+        $f.Controls.Add($lbl1)
+
+        $lbl2 = New-Object System.Windows.Forms.Label
+        $lbl2.Location = New-Object System.Drawing.Point(22, 54)
+        $lbl2.Size = New-Object System.Drawing.Size(416, 40)
+        $lbl2.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
+        $lbl2.ForeColor = [System.Drawing.Color]::FromArgb(148, 163, 184)
+        $lbl2.Text = $DetailText
+        $f.Controls.Add($lbl2)
+
+        $f.Show()
+        [System.Windows.Forms.Application]::DoEvents()
+        return $f
+    } catch {
+        return $null
+    }
+}
+
+function Close-SyncBanner($BannerForm) {
+    if ($null -ne $BannerForm) {
+        try {
+            $BannerForm.Close()
+            $BannerForm.Dispose()
+        } catch { }
+    }
+}
+
+function Stop-AntigravityClean([string]$AppPath) {
+    $oldEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & taskkill.exe /IM Antigravity.exe /T /F 2>$null | Out-Null
+        & taskkill.exe /IM language_server.exe /F 2>$null | Out-Null
+    } catch { } finally {
+        $ErrorActionPreference = $oldEap
+    }
+    for ($i = 0; $i -lt 25; $i++) {
+        if (-not (Get-MainAntigravityProcess $AppPath)) { break }
+        Start-Sleep -Milliseconds 200
+    }
+}
+
 function Get-LocalizationState([string]$PythonExe, [string]$InstallPy) {
     if (-not $PythonExe -or -not $InstallPy) { return $null }
     try {
-        $env:PYTHONIOENCODING = 'utf-8'
-        $env:PYTHONUTF8 = '1'
-        $raw = & $PythonExe $InstallPy status --json 2>$null | Out-String
-        if (-not $raw) { return $null }
-        return ($raw | ConvertFrom-Json)
+        $res = Invoke-PythonClean $PythonExe @($InstallPy, 'status', '--json') 25000
+        if ($res.ExitCode -ne 0 -or -not $res.StdOut) { return $null }
+        return ($res.StdOut | ConvertFrom-Json)
     } catch {
         Write-Log "status json parse failed: $($_.Exception.Message)"
         return $null
@@ -774,16 +894,45 @@ function Get-LocalizationState([string]$PythonExe, [string]$InstallPy) {
 
 function Invoke-SyncLocalization([string]$PythonExe, [string]$InstallPy, [string]$Reason) {
     Write-Log "localization needed: $Reason"
-    Show-Transient '正在同步汉化 Antigravity，请稍候（约 10-40 秒）…' 3
-    $env:PYTHONIOENCODING = 'utf-8'
-    $env:PYTHONUTF8 = '1'
-    $out = & $PythonExe $InstallPy install --close --no-launcher 2>&1 | Out-String
-    $code = $LASTEXITCODE
-    Write-Log "install exit=$code`r`n$out"
-    if ($code -ne 0) {
-        Show-Message "汉化未成功（退出码 $code），仍将启动 Antigravity。`r`n详细日志：$LogPath"
+    $mutex = $null
+    $hasHandle = $false
+    $banner = $null
+    try {
+        $mutex = New-Object System.Threading.Mutex($false, 'Local\AntigravityProxyLauncherSyncMutex')
+        try {
+            $hasHandle = $mutex.WaitOne(90000)
+        } catch [System.Threading.AbandonedMutexException] {
+            $hasHandle = $true
+        }
+        # 若等待互斥锁期间已被前一次双击完成汉化，直接跳过避免重复打包
+        $recheck = Get-LocalizationState $PythonExe $InstallPy
+        if ($recheck -and [bool]$recheck.localized -and (-not ($recheck.PSObject.Properties['needsUpdate'] -and [bool]$recheck.needsUpdate)) -and $Reason -ne 'force reinstall') {
+            Write-Log 'localization already completed by concurrent instance'
+            Invoke-HealShortcuts
+            return $true
+        }
+
+        $banner = Show-SyncBanner '检测到客户端版本更新或词库变更，正在打包写入（约 8~15 秒），完成后将自动启动…'
+        $res = Invoke-PythonClean $PythonExe @($InstallPy, 'install', '--close', '--no-launcher') 150000
+        Close-SyncBanner $banner
+        $banner = $null
+
+        $combined = ($res.StdOut + "`r`n" + $res.StdErr).Trim()
+        Write-Log "install exit=$($res.ExitCode)`r`n$combined"
+        Invoke-HealShortcuts
+        if ($res.ExitCode -ne 0) {
+            Show-Message "汉化未成功（退出码 $($res.ExitCode)），仍将启动 Antigravity。`r`n详细日志：$LogPath"
+        }
+        return ($res.ExitCode -eq 0)
+    } finally {
+        Close-SyncBanner $banner
+        if ($hasHandle -and $null -ne $mutex) {
+            try { $mutex.ReleaseMutex() } catch { }
+        }
+        if ($null -ne $mutex) {
+            try { $mutex.Dispose() } catch { }
+        }
     }
-    return ($code -eq 0)
 }
 
 function Test-AntigravityLoggedIn {
@@ -1002,6 +1151,63 @@ try {
     $installPy = Resolve-InstallPy $cfg
     $python = Resolve-Python $cfg
 
+    if ($RepairShortcuts) {
+        Invoke-HealShortcuts
+        exit 0
+    }
+
+    # 官方应用内自动更新接力模式：由旧版退出前自动唤起，等待 NSIS 安装完成后修复快捷方式并重打汉化
+    if ($PostUpdateWatch) {
+        Write-Log "post-update watcher started (parentPid=$ParentPid)"
+        if ($ParentPid -gt 0) {
+            for ($i = 0; $i -lt 90; $i++) {
+                if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }
+                Start-Sleep -Milliseconds 500
+            }
+        }
+        $updaterDir = Join-Path $env:LOCALAPPDATA 'antigravity-updater'
+        $updatedDetected = $false
+        for ($i = 0; $i -lt 180; $i++) {
+            Start-Sleep -Seconds 1
+            # 等待 NSIS 安装程序退出
+            $nsisBusy = $false
+            try {
+                $procs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+                    Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -like "$updaterDir*") }
+                if ($procs) { $nsisBusy = $true }
+            } catch { }
+            if ($nsisBusy) { continue }
+
+            $appPath = Resolve-AppPath $cfg
+            if (-not $appPath -or -not (Test-Path -LiteralPath $appPath -PathType Leaf)) { continue }
+            $st = Get-LocalizationState $python $installPy
+            if ($st -and (-not [bool]$st.localized)) {
+                $updatedDetected = $true
+                break
+            }
+        }
+        Invoke-HealShortcuts
+        if (-not $updatedDetected) {
+            Write-Log 'post-update watcher finished: no unlocalized update detected'
+            exit 0
+        }
+        # 给 NSIS --force-run 拉起的新英文进程留出 2 秒启动窗口后统一关闭并汉化重启
+        Start-Sleep -Seconds 2
+        Stop-AntigravityClean $appPath
+        if ($python -and $installPy) {
+            [void](Invoke-SyncLocalization $python $installPy 'post official in-app update')
+        }
+        $proxyAfterUpdate = Resolve-Proxy $cfg ''
+        if ($proxyAfterUpdate.mode -ne 'proxy' -and $proxyAfterUpdate.mode -ne 'direct') {
+            $proxyAfterUpdate = Build-ProxyResult -Mode 'direct' -Source 'post-update:fallback' -Detail 'auto fallback'
+        }
+        Start-AntigravityWithProxy $appPath $proxyAfterUpdate $cfg @()
+        exit 0
+    }
+
+    # 常规启动时顺手自愈一次被覆盖的快捷方式（<30ms）
+    Invoke-HealShortcuts
+
     # 仅配置模式（例如双击「配置代理.bat」）
     if ($Configure) {
         $probeNow = Resolve-Proxy $cfg $Proxy
@@ -1219,8 +1425,8 @@ try {
         }
 
         Write-Log "closing existing Antigravity to apply changes ($whyText)"
-        & taskkill /IM Antigravity.exe /F 2>$null | Out-Null
-        Start-Sleep -Milliseconds 900
+        Stop-AntigravityClean $appPath
+        Start-Sleep -Milliseconds 400
     }
 
     # --- 4. 首次登录浏览器代理护航（仅在刚下载未登录且未开系统代理/TUN 时询问） ---

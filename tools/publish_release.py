@@ -61,7 +61,7 @@ def notes(version: str) -> str:
     count = dict_entry_count()
     return f"""## Antigravity 中文汉化 + 多代理自动启动 + 左侧边栏多账号切换 v{version}
 
-适配 **Antigravity 2.37.x（Windows x64 / macOS / Linux）**，词库 **{count} 条**，集「界面级 DOM 热翻译」「左侧边栏多账号一键热切换」与「多代理自动启动器」于一体：一次安装后，直接双击桌面 `Antigravity` 图标即可自动识别本机代理、保持中文汉化，并在左侧边栏随时切换不同 Google 账号。
+适配 **Antigravity 2.38.x（兼容 2.37.x，Windows x64 / macOS / Linux）**，词库 **{count} 条**，集「界面级 DOM 热翻译」「左侧边栏多账号一键热切换」与「多代理自动启动器」于一体：一次安装后，直接双击桌面 `Antigravity` 图标即可自动识别本机代理、保持中文汉化，并在左侧边栏随时切换不同 Google 账号。
 
 ### 傻瓜式开箱即用（Windows，免装 Python）
 
@@ -73,6 +73,11 @@ def notes(version: str) -> str:
 
 ### 本版亮点
 
+- **修复：官方客户端更新后无需重装，双击图标即可自动恢复汉化（已在 `2.38.0` 实测）**：
+  - **快捷方式防覆盖只读护盾 + 零黑框自愈计划任务**：阻止官方 NSIS 更新器把桌面/开始菜单 `Antigravity.lnk` 改回直连 `Antigravity.exe`，确保升级后双击图标依然自动走启动器（`restore` 还原时自动解除只读并清理计划任务）
+  - **应用内更新接力守护**：在 `agy-zh-main.js` 挂接 `electron-updater` 退出更新事件，从本版起点击「重启以应用更新」后会自动等待 NSIS 安装完毕、修复快捷方式并重打汉化拉起中文版
+  - **启动器底层加固**：改用 UTF-8 `System.Diagnostics.Process` 彻底修复 Windows PowerShell 5.1 下 `2>&1` 遇 stderr 警告异常中断与日志乱码，新增互斥锁防重复双击冲突 + 同步期间置顶进度浮窗
+  - **跨版本补丁容错**：`install.py` 兼容 `dist/main.js` CRLF/LF、动态匹配新版 `unpacked` 集合并增加文件锁重试
 - **修复：热切账号偶发「没有可用的模型」问题**：
   - 切换账号时暂缓重载窗口，先零 RPC 等待新语言服务器完成异步登录与模型列表初始化（`State refresh`），再通过本机 loopback 校验 `GetUserStatus` 模型非空后一次性重载窗口；若遇网络/代理波动导致空模型缓存自动静默重试一次，触发 Google 验证/资格拦截则立即放行验证页
 - **全新：左侧边栏多账号一键热切换**：
