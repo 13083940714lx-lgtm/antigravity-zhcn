@@ -3,7 +3,7 @@
 [简体中文](README.md) | **English**
 
 Simplified Chinese localization paired with an automatic **multi-proxy launcher** and **left-sidebar multi-account switcher** for the **Google Antigravity desktop app**.
-It merges three community dictionaries into an **8,226-entry** main dictionary, pairs it with a hot DOM translation engine
+It merges three community dictionaries into an **8,268-entry** main dictionary, pairs it with a hot DOM translation engine
 (Shadow DOM aware, dynamic-string rules), an in-app update checker, automatic gap collection, an **encrypted local multi-account vault with left-sidebar switching**, and a zero-config Windows
 launcher — install once, then **double-click the normal `Antigravity` icon to launch through your active proxy software,
 stay localized automatically, and switch Google accounts right from the left sidebar**.
@@ -171,7 +171,7 @@ The dictionary and the DOM engine come from these excellent MIT-licensed project
 
 **Improvements made by this project**:
 
-1. **Dictionary merged and extended to 8,226 entries** — deduplicated merge of the three sources above, filling gaps
+1. **Dictionary merged and extended to 8,268 entries** — deduplicated merge of the three sources above, filling gaps
    that no single project covered (e.g. `Input Box`, `Reasoning Effort`,
    `Choose which key sends a message in the chat composer.`).
 2. **New dynamic-string rules** (not covered upstream):
@@ -233,7 +233,7 @@ antigravity-zhcn/
 ├─ install.py                           main installer: status / install / accounts / launcher / proxy / doctor / reset-login / restore / build
 ├─ launcher.py                          multi-proxy launcher deployment, shortcut backup/restore & first-login doctor
 ├─ assets/
-│  ├─ dict.json                         main dictionary (8,226 entries with overrides)
+│  ├─ dict.json                         main dictionary (8,268 entries with overrides)
 │  ├─ overrides.json                    project-level additions / overrides (onboarding, Verify, quotas & marketplace)
 │  ├─ engine_preload.js                 DOM translation engine template
 │  ├─ collector.js                      untranslated-text collector (renderer)

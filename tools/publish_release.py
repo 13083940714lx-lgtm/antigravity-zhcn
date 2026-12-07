@@ -73,6 +73,10 @@ def notes(version: str) -> str:
 
 ### 本版亮点
 
+- **词库扩容至 {count} 条 + v2.38.x 全量新增界面补齐**：
+  - 补全 v2.38.0 新增设置项（隐藏姓名与邮箱、节日装点/飘雪开关）、侧边栏排序与归档提示、子智能体/团队协作/自动化提示、账号资格与网络异常文案，以及官方插件市场/Chrome DevTools 技能描述（+42 条静态词条）
+  - 新增 15 条通用动态正则规则：支持紧凑时长格式（如 `4h49m27s` / `5m4s`）的第三方/个人配额重置提示、周/日限额、模型重试倒计时、`Show N More`、子智能体与任务计数、计时器倒计时/到期、智能体步骤摘要组合（Explored/Ran/Edited）与 `Updated HH:MM`
+  - 适配 v2.38.0 重构后的桌面控制托盘模块（`dist/computer/computerTray.js`、`dist/computer/desktopTrayController.js`），补全托盘状态与通知汉化（保留旧版 `hud.js`/`hudState.js` 兼容）
 - **修复：官方客户端更新后无需重装，双击图标即可自动恢复汉化（已在 `2.38.0` 实测）**：
   - **快捷方式防覆盖只读护盾 + 零黑框自愈计划任务**：阻止官方 NSIS 更新器把桌面/开始菜单 `Antigravity.lnk` 改回直连 `Antigravity.exe`，确保升级后双击图标依然自动走启动器（`restore` 还原时自动解除只读并清理计划任务）
   - **应用内更新接力守护**：在 `agy-zh-main.js` 挂接 `electron-updater` 退出更新事件，从本版起点击「重启以应用更新」后会自动等待 NSIS 安装完毕、修复快捷方式并重打汉化拉起中文版

@@ -2,7 +2,7 @@
 
 **简体中文** | [English](README_EN.md)
 
-面向 **Google Antigravity 桌面版** 的简体中文汉化、多代理自动启动与**左侧边栏多账号切换**三合一工具：合并三份社区词库为 **8226 条**主词典，
+面向 **Google Antigravity 桌面版** 的简体中文汉化、多代理自动启动与**左侧边栏多账号切换**三合一工具：合并三份社区词库为 **8268 条**主词典，
 配合 DOM 热翻译引擎（含 Shadow DOM、动态文案规则）、设置页内更新检查、漏翻自动收集、**左侧边栏多账号加密保险箱与原地热切换**，以及 **Windows 多代理自动启动器**——
 一次安装后，**直接双击桌面 `Antigravity` 图标即可自动识别各类代理软件、保持中文汉化，并在左侧边栏随时切换不同 Google 账号**。
 
@@ -53,7 +53,7 @@
    Windows:        python install.py install --close
    macOS / Linux:  python3 install.py install --close
    （会自动完成界面汉化 + 注入左侧边栏多账号切换 + Windows 下部署自包含多代理启动器并接管桌面/开始菜单快捷方式；如仅需汉化与多账号可加 --no-launcher）
-5. 确认输出里有「汉化完成！」「版本: <客户端版本>」「词条: 8226」，以及 Windows 下的代理探测结果与快捷方式配置信息。
+5. 确认输出里有「汉化完成！」「版本: <客户端版本>」「词条: 8268」，以及 Windows 下的代理探测结果与快捷方式配置信息。
 6. 运行 `python install.py proxy --probe` 核实本机代理探测结果（兼容 Clash / v2rayN / NekoBox / Sing-box / Hiddify / 系统代理 / TUN）。
 7. 通过桌面 Antigravity 快捷方式启动客户端，检查菜单栏、设置页（Ctrl+,）与左侧边栏底部多账号卡片是否正常，并把截图给我。
 8. 第 4 步若提示找不到安装目录，用 --app-dir "<Antigravity 安装目录>" 再执行一次。
@@ -175,7 +175,7 @@ python install.py install --block-auto-update
 
 在上述基础上，**本项目做的优化**：
 
-1. **词库合并扩到 8226 条**：三份词库去重合并，补齐单一项目缺失的条目（如 `Input Box`、`Reasoning Effort`、
+1. **词库合并扩到 8268 条**：三份词库去重合并，补齐单一项目缺失的条目（如 `Input Box`、`Reasoning Effort`、
    `Choose which key sends a message in the chat composer.` 等上游漏翻项）。
 2. **新增动态文案规则**（上游未覆盖）：
    - `Version 2.34.0` → `版本 2.34.0`
@@ -230,7 +230,7 @@ antigravity-zhcn/
 ├─ install.py                           主安装器：status / install / accounts / launcher / proxy / doctor / reset-login / restore / build
 ├─ launcher.py                          多代理启动器部署、快捷方式备份/接管/还原、首次登录全链路诊断
 ├─ assets/
-│  ├─ dict.json                         主词典（合并 overrides 后共 8226 条）
+│  ├─ dict.json                         主词典（合并 overrides 后共 8268 条）
 │  ├─ overrides.json                    本项目增补 / 覆盖词条（含条款页、Verify 页、配额与扩展市场文案）
 │  ├─ engine_preload.js                 DOM 翻译引擎模板
 │  ├─ collector.js                      漏翻收集器（渲染进程）

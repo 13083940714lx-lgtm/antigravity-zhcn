@@ -411,6 +411,19 @@ REPLACEMENT_TABLES = {
         (": 'AGY working in the background',", ": 'AGY 正在后台运行',"),
         ("return { state: 'running', text: 'AGY is controlling your Mac', visible };", "return { state: 'running', text: 'AGY 正在控制您的 Mac', visible };"),
     ],
+    "computer/computerTray.js": [
+        ("? 'An agent needs your confirmation'", "? '有智能体需要您的确认'"),
+        (": 'An agent needs your permission',", ": '有智能体需要您的权限',"),
+    ],
+    "computer/desktopTrayController.js": [
+        ("needs_confirmation: 'Needs confirmation',", "needs_confirmation: '需要确认',"),
+        ("needs_permission: 'Needs permission',", "needs_permission: '需要权限',"),
+        ("in_control: \"You're in control\",", "in_control: '由您接管中',"),
+        ("working: 'Working',", "working: '运行中',"),
+        ("items.push({ label: 'Review in Hub', click: () => a.review(r) });", "items.push({ label: '在主窗口查看', click: () => a.review(r) });"),
+        ("label: r.status === 'needs_confirmation' ? 'Deny && Stop' : 'Stop',", "label: r.status === 'needs_confirmation' ? '拒绝并停止' : '停止',"),
+        ("{ id: exports.TRAY_STOP_ALL_ID, label: 'Stop all agents', click: () => a.stopAll() },", "{ id: exports.TRAY_STOP_ALL_ID, label: '停止所有智能体', click: () => a.stopAll() },"),
+    ],
     "browserStream/capturePage.js": [
         ("<title>Browser Stream Capture</title>", "<title>浏览器流采集</title>"),
     ],
@@ -1266,6 +1279,8 @@ def patch_table_modules(dist_dir: Path) -> list[str]:
         "remote/sshPrompts.js",
         "computer/hud.js",
         "computer/hudState.js",
+        "computer/computerTray.js",
+        "computer/desktopTrayController.js",
         "browserStream/capturePage.js",
     ):
         target = dist_dir / rel

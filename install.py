@@ -132,6 +132,87 @@ ENGINE_EXTRA = """
       const whenCn = String(formatEnDateStr(whenRaw) || whenRaw).replace(/\\s+/g, '');
       return replaceTrimmed(str, trimmed, headCn + ' 将于 ' + whenCn + ' 下线');
     }
+
+    // ===== agy-zh 增强规则：配额耗尽提示（支持紧凑时长如 4h49m27s / 5m4s） =====
+    const __agyFmtDur = function(rawDur) {
+      const spaced = String(rawDur || '').replace(/([dhms])(?=[0-9])/gi, '$1 ');
+      return formatEnDurationStr(spaced, false) || rawDur;
+    };
+    const __agyThirdPartyQuota = /^Third-party quota reached\\. Please switch to Gemini models or upgrade your subscription to increase your limits\\. Resets in\\s+([^.]+?)\\.?$/i.exec(trimmed);
+    if (__agyThirdPartyQuota) {
+      return replaceTrimmed(str, trimmed, '第三方模型配额已用完。请切换至 Gemini 模型或升级订阅以提升限额。' + __agyFmtDur(__agyThirdPartyQuota[1]) + '后重置。');
+    }
+    const __agyIndivQuota = /^Individual quota reached\\. Please upgrade your subscription to increase your limits\\. Resets in\\s+([^.]+?)\\.?$/i.exec(trimmed);
+    if (__agyIndivQuota) {
+      return replaceTrimmed(str, trimmed, '个人配额已用完。请升级订阅以提升限额。' + __agyFmtDur(__agyIndivQuota[1]) + '后重置。');
+    }
+    const __agyPeriodReset = /^(Weekly|Daily|Hourly|Monthly)\\s+limit,\\s*resets in\\s+([^.]+?)\\.?$/i.exec(trimmed);
+    if (__agyPeriodReset) {
+      const __pMap = { weekly: '每周', daily: '每日', hourly: '每小时', monthly: '每月' };
+      return replaceTrimmed(str, trimmed, (__pMap[__agyPeriodReset[1].toLowerCase()] || __agyPeriodReset[1]) + '限额，' + __agyFmtDur(__agyPeriodReset[2]) + '后重置');
+    }
+    const __agyModelRetry = /^Model unavailable,\\s*retrying in\\s+([^\\s(]+)\\s*\\(attempt\\s+([0-9]+\\/[0-9]+)\\)$/i.exec(trimmed);
+    if (__agyModelRetry) {
+      return replaceTrimmed(str, trimmed, '模型暂不可用，' + __agyFmtDur(__agyModelRetry[1]) + '后重试（第 ' + __agyModelRetry[2] + ' 次）');
+    }
+
+    // ===== agy-zh 增强规则：展开更多 / 子智能体与任务状态 / 更新时间 =====
+    const __agyShowMore = /^Show\\s+([0-9]+)\\s+More$/i.exec(trimmed);
+    if (__agyShowMore) return replaceTrimmed(str, trimmed, '显示其余 ' + __agyShowMore[1] + ' 项');
+
+    const __agySubRun = /^([0-9]+)\\s+subagents?\\s+running$/i.exec(trimmed);
+    if (__agySubRun) return replaceTrimmed(str, trimmed, __agySubRun[1] + ' 个子智能体运行中');
+
+    const __agySubStart = /^Started\\s+([0-9]+)\\s+subagents?$/i.exec(trimmed);
+    if (__agySubStart) return replaceTrimmed(str, trimmed, '已启动 ' + __agySubStart[1] + ' 个子智能体');
+
+    const __agyTaskRun = /^([0-9]+)\\s+tasks?\\s+running$/i.exec(trimmed);
+    if (__agyTaskRun) return replaceTrimmed(str, trimmed, __agyTaskRun[1] + ' 个任务运行中');
+
+    const __agyUpdatedAt = /^Updated\\s+([0-9]{1,2}:[0-9]{2})$/.exec(trimmed);
+    if (__agyUpdatedAt) return replaceTrimmed(str, trimmed, '更新于 ' + __agyUpdatedAt[1]);
+
+    // ===== agy-zh 增强规则：计时器状态（等待 / 倒计时 / 已到期） =====
+    const __agyWaitTimerLeft = /^Waiting for\\s+([0-9a-zA-Z ]+?)\\s+timer,\\s*([0-9a-zA-Z ]+?)\\s+left$/i.exec(trimmed);
+    if (__agyWaitTimerLeft) {
+      return replaceTrimmed(str, trimmed, '等待 ' + __agyFmtDur(__agyWaitTimerLeft[1]) + '计时器，剩余 ' + __agyFmtDur(__agyWaitTimerLeft[2]));
+    }
+    const __agyWaitTimerRun = /^Waiting for\\s+([0-9a-zA-Z ]+?)\\s+timer,\\s*([0-9]+)\\s+(tasks?|subagents?)\\s+running$/i.exec(trimmed);
+    if (__agyWaitTimerRun) {
+      const __kindCn = /^subagent/i.test(__agyWaitTimerRun[3]) ? '个子智能体' : '个任务';
+      return replaceTrimmed(str, trimmed, '等待 ' + __agyFmtDur(__agyWaitTimerRun[1]) + '计时器，' + __agyWaitTimerRun[2] + ' ' + __kindCn + '运行中');
+    }
+    const __agyTimerExp = /^([0-9]+\\s*[dhms](?:\\s*[0-9]+\\s*[dhms])*)\\s+timer:\\s*Timer has expired$/i.exec(trimmed);
+    if (__agyTimerExp) {
+      return replaceTrimmed(str, trimmed, __agyFmtDur(__agyTimerExp[1]) + '计时器：已到期');
+    }
+    const __agyTimerLbl = /^([0-9]+\\s*[dhms](?:\\s*[0-9]+\\s*[dhms])*)\\s+timer$/i.exec(trimmed);
+    if (__agyTimerLbl) {
+      return replaceTrimmed(str, trimmed, __agyFmtDur(__agyTimerLbl[1]) + '计时器');
+    }
+
+    // ===== agy-zh 增强规则：智能体步骤摘要组合（Explored / Ran / Edited） =====
+    if (/^(?:Explored(?:\\s+files?)?|Ran\\s+commands?|Edited\\s+(?:files?|artifacts?))(?:\\s*,\\s*(?:explored(?:\\s+files?)?|ran\\s+commands?|edited\\s+(?:files?|artifacts?)))*$/.test(trimmed)) {
+      const __actMap = {
+        'explored': '查阅了上下文',
+        'explored file': '查阅了文件',
+        'explored files': '查阅了文件',
+        'ran command': '执行了命令',
+        'ran commands': '执行了命令',
+        'edited file': '编辑了文件',
+        'edited files': '编辑了文件',
+        'edited artifact': '编辑了产物',
+        'edited artifacts': '编辑了产物'
+      };
+      const __actParts = trimmed.split(/\\s*,\\s*/).map(function(seg) {
+        return __actMap[seg.toLowerCase()] || seg;
+      });
+      return replaceTrimmed(str, trimmed, __actParts.join('、'));
+    }
+
+    // ===== agy-zh 增强规则：新模型上线横幅「<Model> now available!」 =====
+    const __agyNowAvail = /^([A-Za-z0-9 .+_-]{2,40})\\s+now available!$/.exec(trimmed);
+    if (__agyNowAvail) return replaceTrimmed(str, trimmed, __agyNowAvail[1] + ' 现已上线！');
 """
 
 
