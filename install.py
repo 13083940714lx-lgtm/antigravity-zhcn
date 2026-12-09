@@ -246,6 +246,11 @@ def compute_patch_fingerprint() -> str:
             h.update(b"\0")
             h.update(p.read_bytes())
             h.update(b"\0")
+    pm = VENDOR / "patches_main.py"
+    if pm.is_file():
+        h.update(b"vendor/patches_main.py\0")
+        h.update(pm.read_bytes())
+        h.update(b"\0")
     h.update(ENGINE_EXTRA.encode("utf-8"))
     return h.hexdigest()[:12]
 
@@ -557,6 +562,42 @@ def sync_patch_version(dist_dir: Path, app_ver: str) -> list[str]:
     return touched
 
 
+def _collect_exported_funcs(dist_dir: Path) -> dict[str, set[str]]:
+    """记录原版 dist/*.js 中 `exports.X = X;` 对应已声明的函数名，用于补丁后防吞函数门禁。"""
+    exp_re = re.compile(r"\bexports\.([A-Za-z_$][\w$]*)\s*=\s*\1\s*;")
+    out: dict[str, set[str]] = {}
+    for p in dist_dir.rglob("*.js"):
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        names = {
+            name
+            for name in exp_re.findall(txt)
+            if re.search(rf"\b(?:async\s+)?function\s+{re.escape(name)}\s*\(", txt)
+        }
+        if names:
+            out[str(p.relative_to(dist_dir)).replace("\\", "/")] = names
+    return out
+
+
+def _verify_exported_funcs(dist_dir: Path, baseline: dict[str, set[str]], touched: list[str]) -> None:
+    """校验补丁未意外吞掉任何已导出的顶层函数声明（防 ReferenceError 启动崩溃）。"""
+    for rel in sorted(set(touched)):
+        names = baseline.get(rel)
+        if not names:
+            continue
+        p = dist_dir / rel
+        if not p.is_file():
+            continue
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        missing = [
+            name for name in sorted(names)
+            if not re.search(rf"\b(?:async\s+)?function\s+{re.escape(name)}\s*\(", txt)
+        ]
+        if missing:
+            raise RuntimeError(
+                f"补丁破坏了 dist/{rel} 的导出函数声明，已中止打包: {', '.join(missing)}"
+            )
+
+
 def patch_all(
     extracted_dir: Path,
     engine_template: str,
@@ -606,11 +647,13 @@ def build_localized(
     if True:
         print(f"[1/5] 解包原版 asar (v{app_ver}, {len(unpacked_files)} 个 unpacked 文件)…")
         extract_asar(source_asar, extracted)
+        exported_baseline = _collect_exported_funcs(extracted / "dist")
 
         print(f"[2/5] 打补丁（词典 {len(dictionary)} 条）…")
         touched = patch_all(extracted, engine_template, dictionary, app_ver, block_auto_update)
 
-        print(f"[3/5] 校验 {len(touched)} 个 JS 模块语法…")
+        print(f"[3/5] 校验 {len(touched)} 个 JS 模块语法与导出完整性…")
+        _verify_exported_funcs(extracted / "dist", exported_baseline, touched)
         if shutil.which("node"):
             verify_js_syntax(extracted, touched)
         else:

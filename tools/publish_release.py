@@ -61,7 +61,7 @@ def notes(version: str) -> str:
     count = dict_entry_count()
     return f"""## Antigravity 中文汉化 + 多代理自动启动 + 左侧边栏多账号切换 v{version}
 
-适配 **Antigravity 2.38.x（兼容 2.37.x，Windows x64 / macOS / Linux）**，词库 **{count} 条**，集「界面级 DOM 热翻译」「左侧边栏多账号一键热切换」与「多代理自动启动器」于一体：一次安装后，直接双击桌面 `Antigravity` 图标即可自动识别本机代理、保持中文汉化，并在左侧边栏随时切换不同 Google 账号。
+适配 **Antigravity 2.39.x（兼容 2.38.x / 2.37.x，Windows x64 / macOS / Linux）**，词库 **{count} 条**，集「界面级 DOM 热翻译」「左侧边栏多账号一键热切换」与「多代理自动启动器」于一体：一次安装后，直接双击桌面 `Antigravity` 图标即可自动识别本机代理、保持中文汉化，并在左侧边栏随时切换不同 Google 账号。
 
 ### 傻瓜式开箱即用（Windows，免装 Python）
 
@@ -73,6 +73,10 @@ def notes(version: str) -> str:
 
 ### 本版亮点
 
+- **紧急修复：适配 Antigravity `v2.39.0`（彻底修复升级后 `ReferenceError: destroyTray is not defined` 启动崩溃）**：
+  - 修复 `vendor/patches_main.py` 在 `v2.39.0` `dist/tray.js` 中跨函数误吞 `destroyTray` / `insertTrayMenuItem` / `updateTrayAgentCount` 的正则缺陷，改为优先精准替换 `formatRunningAgentsLabel()`，兜底正则严格限定在单语句块内
+  - 在 `install.py` 打包阶段新增**导出函数完整性门禁**（`_verify_exported_funcs`）：对比打补丁前后的 `exports.X = X;` 声明，任意补丁误删导出函数均当场中止打包，杜绝损坏 `app.asar` 落盘
+  - 将 `vendor/patches_main.py` 纳入 `compute_patch_fingerprint()`，主进程补丁修复也可自动触发启动器无感同步，并补齐 `v2.39.0` 桌面托盘文案 `Stop all desktop agents` → `停止所有桌面智能体`
 - **词库扩容至 {count} 条 + v2.38.x 全量新增界面补齐**：
   - 补全 v2.38.0 新增设置项（隐藏姓名与邮箱、节日装点/飘雪开关）、侧边栏排序与归档提示、子智能体/团队协作/自动化提示、账号资格与网络异常文案，以及官方插件市场/Chrome DevTools 技能描述（+42 条静态词条）
   - 新增 15 条通用动态正则规则：支持紧凑时长格式（如 `4h49m27s` / `5m4s`）的第三方/个人配额重置提示、周/日限额、模型重试倒计时、`Show N More`、子智能体与任务计数、计时器倒计时/到期、智能体步骤摘要组合（Explored/Ran/Edited）与 `Updated HH:MM`

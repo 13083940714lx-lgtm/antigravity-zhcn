@@ -423,6 +423,7 @@ REPLACEMENT_TABLES = {
         ("items.push({ label: 'Review in Hub', click: () => a.review(r) });", "items.push({ label: '在主窗口查看', click: () => a.review(r) });"),
         ("label: r.status === 'needs_confirmation' ? 'Deny && Stop' : 'Stop',", "label: r.status === 'needs_confirmation' ? '拒绝并停止' : '停止',"),
         ("{ id: exports.TRAY_STOP_ALL_ID, label: 'Stop all agents', click: () => a.stopAll() },", "{ id: exports.TRAY_STOP_ALL_ID, label: '停止所有智能体', click: () => a.stopAll() },"),
+        ("label: 'Stop all desktop agents',", "label: '停止所有桌面智能体',"),
     ],
     "browserStream/capturePage.js": [
         ("<title>Browser Stream Capture</title>", "<title>浏览器流采集</title>"),
@@ -592,25 +593,55 @@ def patch_tray(dist_dir: Path) -> None:
             count=1,
         )
 
-    count_rep = """if (countItem) {
+    # 2.39+ builds derive the label through formatRunningAgentsLabel(), so localize
+    # that helper instead of rewriting the call site. Range-based rewrites of the
+    # call site used to run past the closing brace and swallow destroyTray /
+    # insertTrayMenuItem / updateTrayAgentCount, which then crashed the main
+    # process with "ReferenceError: destroyTray is not defined".
+    fmt_re = re.compile(
+        r"function\s+formatRunningAgentsLabel\(\s*([A-Za-z_$][\w$]*)\s*\)\s*\{[^}]*\r?\n\}"
+    )
+
+    def _fmt_label(m: "re.Match[str]") -> str:
+        v = m.group(1)
+        return (
+            f"function formatRunningAgentsLabel({v}) {{\n"
+            f"    return {v} > 0 ? `${{{v}}} 个 Agent 运行中` : '无运行中的 Agent';\n"
+            "}"
+        )
+
+    fmt_done = False
+    if "个 Agent 运行中" not in text:
+        text, c0 = fmt_re.subn(_fmt_label, text, count=1)
+        fmt_done = c0 > 0
+
+    if not fmt_done and "个 Agent 运行中" not in text:
+        count_rep = """if (countItem) {
             countItem.label = count > 0 ? `${count} 个 Agent 运行中` : '无运行中的 Agent';
             tray.setContextMenu(contextMenu);
         }"""
-    count_pat_v228 = re.compile(
-        r"if\s*\(countItem\)\s*\{\s*countItem\.label\s*=\s*\(count\s*>\s*0\s*\?\s*`\$\{count\}`\s*:\s*'No'\)\s*\+\s*' agent'\s*\+\s*\(count\s*===\s*1\s*\?\s*''\s*:\s*'s'\)\s*\+\s*' running';\s*tray\.setContextMenu\(contextMenu\);\s*\}"
-    )
-    count_pat_v231 = re.compile(
-        r"if\s*\(countItem\)\s*\{\s*countItem\.label\s*=\s*\(count\s*>\s*0\s*\?\s*`\$\{count\} running agents`\s*:\s*'No agents running'\);\s*tray\.setContextMenu\(contextMenu\);\s*\}"
-    )
-    count_pat_generic = re.compile(
-        r"if\s*\(\s*countItem\s*\)\s*\{\s*countItem\.label\s*=[\s\S]*?running[\s\S]*?tray\.setContextMenu\(contextMenu\);\s*\}"
-    )
-    if "个 Agent 运行中" not in text:
+        count_pat_v228 = re.compile(
+            r"if\s*\(countItem\)\s*\{\s*countItem\.label\s*=\s*\(count\s*>\s*0\s*\?\s*`\$\{count\}`\s*:\s*'No'\)\s*\+\s*' agent'\s*\+\s*\(count\s*===\s*1\s*\?\s*''\s*:\s*'s'\)\s*\+\s*' running';\s*tray\.setContextMenu\(contextMenu\);\s*\}"
+        )
+        count_pat_v231 = re.compile(
+            r"if\s*\(countItem\)\s*\{\s*countItem\.label\s*=\s*\(count\s*>\s*0\s*\?\s*`\$\{count\} running agents`\s*:\s*'No agents running'\);\s*tray\.setContextMenu\(contextMenu\);\s*\}"
+        )
         text, c1 = count_pat_v228.subn(count_rep, text, count=1)
         if c1 == 0:
             text, c2 = count_pat_v231.subn(count_rep, text, count=1)
             if c2 == 0:
-                text = count_pat_generic.sub(count_rep, text, count=1)
+                # Only ever rewrite the label expression itself: [^;{}] cannot
+                # cross a statement or a block boundary.
+                text = re.sub(
+                    r"(if\s*\(\s*countItem\s*\)\s*\{\s*countItem\.label\s*=\s*)([^;{}]+)(;)",
+                    lambda m: (
+                        m.group(1)
+                        + "count > 0 ? `${count} 个 Agent 运行中` : '无运行中的 Agent'"
+                        + m.group(3)
+                    ),
+                    text,
+                    count=1,
+                )
 
     target.write_text(text, encoding="utf-8")
 
