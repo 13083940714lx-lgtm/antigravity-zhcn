@@ -255,6 +255,10 @@
     ipc.invoke('agy-accounts:switch', { id: acct.id })
       .then(function (res) {
         if (!res || !res.ok) {
+          if (res && Array.isArray(res.accounts)) {
+            if ('activeAccountId' in res) state.activeAccountId = res.activeAccountId || null;
+            state.accounts = res.accounts;
+          }
           state.busy = false;
           state.busyText = '';
           state.error = (res && res.error) || '切换账号失败';
@@ -829,6 +833,13 @@
             curTag.style.cssText = 'font-size:10px;font-weight:600;padding:1px 5px;border-radius:999px;flex-shrink:0;background:' + pal.okBg + ';color:' + pal.ok + ';';
             curTag.textContent = '当前';
             topRow.appendChild(curTag);
+          }
+          if (acct.identityConflict) {
+            var badTag = document.createElement('span');
+            badTag.style.cssText = 'font-size:9.5px;font-weight:600;padding:1px 5px;border-radius:999px;flex-shrink:0;background:' + pal.dangerBg + ';color:' + pal.danger + ';';
+            badTag.title = '凭据实际对应 ' + acct.identityConflict + '，请移除后重新登录';
+            badTag.textContent = '已串号·请重登';
+            topRow.appendChild(badTag);
           }
           if (acct.isGcpTos) {
             var gcpTag = document.createElement('span');

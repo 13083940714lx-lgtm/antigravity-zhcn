@@ -246,6 +246,52 @@ function extractModelCountFromUserStatus(data) {
   return Array.isArray(list) ? list.length : 0;
 }
 
+function extractEmailFromUserStatus(data) {
+  if (!data || typeof data !== 'object') return '';
+  const us = data.userStatus || data.user_status;
+  if (!us || typeof us !== 'object') return '';
+  const em = normalizeEmail(us.email || us.userEmail || us.user_email || '');
+  return em && em.includes('@') ? em : '';
+}
+
+function decodeJwtEmail(jwt) {
+  if (!jwt || typeof jwt !== 'string') return '';
+  const parts = jwt.split('.');
+  if (parts.length < 2 || !parts[1]) return '';
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+    const payload = JSON.parse(Buffer.from(b64 + pad, 'base64').toString('utf8'));
+    if (!payload || typeof payload !== 'object') return '';
+    const em = normalizeEmail(payload.email || '');
+    return em && em.includes('@') ? em : '';
+  } catch (_e) {
+    return '';
+  }
+}
+
+function computeTokenHash(tokenStr) {
+  const s = String(tokenStr || '').trim();
+  if (!s) return '';
+  return crypto.createHash('sha256').update(s).digest('hex').slice(0, 24);
+}
+
+async function queryLiveServerEmail(timeoutMs = 2500) {
+  try {
+    const host = global.__agyAccountsHost;
+    if (!host || typeof host.getPort !== 'function' || typeof host.getCsrfToken !== 'function') {
+      return '';
+    }
+    const port = Number(host.getPort() || 0);
+    const csrf = host.getCsrfToken();
+    if (!port || !csrf) return '';
+    const res = await callLsLoopbackRpc(port, csrf, 'GetUserStatus', timeoutMs);
+    return res && res.ok ? extractEmailFromUserStatus(res.data) : '';
+  } catch (_e) {
+    return '';
+  }
+}
+
 function isAuthInteractiveBlock(authData) {
   const ar = authData && (authData.authResult || authData.auth_result);
   if (!ar || typeof ar !== 'object') return false;
@@ -316,11 +362,12 @@ async function waitForLanguageServerModelsReady(port, csrfToken, opts = {}) {
     }
   }
 
-  // 2. 验证 GetUserStatus 已包含可用模型目录
+  // 2. 验证 GetUserStatus 已包含可用模型目录（同时读取服务端真实邮箱用于防串号核验）
   const us1 = await rpcFn(port, csrfToken, 'GetUserStatus', 6000);
   const count1 = us1 && us1.ok ? extractModelCountFromUserStatus(us1.data) : 0;
+  const email1 = us1 && us1.ok ? extractEmailFromUserStatus(us1.data) : '';
   if (count1 > 0) {
-    return { ready: true, stopRetry: false, reason: 'ok', modelsCount: count1 };
+    return { ready: true, stopRetry: false, reason: 'ok', modelsCount: count1, serverEmail: email1 };
   }
 
   // 3. 若模型数为 0，先确认不是未登录 / Google Verify / 地区限制
@@ -329,23 +376,24 @@ async function waitForLanguageServerModelsReady(port, csrfToken, opts = {}) {
     if (authRes && authRes.ok) {
       authData = authRes.data;
       if (isAuthInteractiveBlock(authData)) {
-        return { ready: false, stopRetry: true, reason: 'auth_interactive_block', modelsCount: 0 };
+        return { ready: false, stopRetry: true, reason: 'auth_interactive_block', modelsCount: 0, serverEmail: email1 };
       }
     }
   }
   const hasTokRes = await rpcFn(port, csrfToken, 'HasAuthToken', 3000);
   if (hasTokRes && hasTokRes.ok && hasTokRes.data && hasTokRes.data.hasToken === false) {
-    return { ready: false, stopRetry: true, reason: 'no_token', modelsCount: 0 };
+    return { ready: false, stopRetry: true, reason: 'no_token', modelsCount: 0, serverEmail: '' };
   }
 
   // 4. 短暂等待后再读一次，防 fetchAvailableModels 刚落盘的毫秒级竞态
   await sleep(retryDelayMs);
   const us2 = await rpcFn(port, csrfToken, 'GetUserStatus', 6000);
   const count2 = us2 && us2.ok ? extractModelCountFromUserStatus(us2.data) : 0;
+  const email2 = (us2 && us2.ok ? extractEmailFromUserStatus(us2.data) : '') || email1;
   if (count2 > 0) {
-    return { ready: true, stopRetry: false, reason: 'ok_after_recheck', modelsCount: count2 };
+    return { ready: true, stopRetry: false, reason: 'ok_after_recheck', modelsCount: count2, serverEmail: email2 };
   }
-  return { ready: false, stopRetry: false, reason: logRes.reason || 'empty_models', modelsCount: 0 };
+  return { ready: false, stopRetry: false, reason: logRes.reason || 'empty_models', modelsCount: 0, serverEmail: email2 };
 }
 
 function normalizeEmail(val) {
@@ -645,19 +693,31 @@ function parseStoredToken(rawText) {
   const tok = obj.token && typeof obj.token === 'object' ? obj.token : null;
   const hasToken = Boolean(tok && (tok.refresh_token || tok.access_token));
   if (!hasToken) return null;
+  const jwtEmail = decodeJwtEmail(obj.id_token || (tok && tok.id_token) || '');
+  const fieldEmail = normalizeEmail(obj.id_token_email || (tok && tok.id_token_email) || '');
+  const resolvedEmail = jwtEmail || (fieldEmail && fieldEmail.includes('@') ? fieldEmail : '');
+  const refreshTokenHash = tok && tok.refresh_token ? computeTokenHash(tok.refresh_token) : '';
   return {
     raw: trimmed,
-    email: normalizeEmail(obj.id_token_email || ''),
+    email: resolvedEmail,
+    jwtEmail,
+    fieldEmail,
     authMethod: String(obj.auth_method || 'consumer'),
     writerId: String(obj.writer_id || ''),
     userTier: String(obj.user_tier || ''),
     hasRefreshToken: Boolean(tok && tok.refresh_token),
+    refreshTokenHash,
     expiry: tok && tok.expiry ? String(tok.expiry) : '',
   };
 }
 
-function deriveAccountId(parsed, storageEmail, emailHint) {
-  const email = parsed.email || normalizeEmail(storageEmail) || normalizeEmail(emailHint);
+function deriveAccountId(parsed, storageEmail, emailHint, serverEmail) {
+  const srv = normalizeEmail(serverEmail);
+  const email = (srv && srv.includes('@') ? srv : '')
+    || parsed.jwtEmail
+    || parsed.email
+    || normalizeEmail(storageEmail)
+    || normalizeEmail(emailHint);
   if (email && email.includes('@')) {
     return { id: email, email };
   }
@@ -710,6 +770,7 @@ function sanitizeAccountForUi(acct, activeId) {
     addedAt: acct.addedAt || 0,
     lastUsedAt: acct.lastUsedAt || 0,
     tokenUpdatedAt: acct.tokenUpdatedAt || 0,
+    identityConflict: acct.identityConflict || '',
     isActive: Boolean(activeId && acct.id === activeId),
   };
 }
@@ -774,20 +835,70 @@ async function captureCurrentAccount(opts) {
   const storage = readAppStorageItems();
   const storageEmail = storage[ONBOARDING_KEYS.EMAIL] || '';
   const emailHint = opts && opts.emailHint ? opts.emailHint : '';
-  const { id, email } = deriveAccountId(parsed, storageEmail, emailHint);
+  const lsStopped = Boolean(opts && opts.lsStopped);
+  let serverEmail = normalizeEmail(opts && opts.serverEmail ? opts.serverEmail : '');
+  if (!serverEmail && !lsStopped) {
+    serverEmail = await queryLiveServerEmail(2500);
+  }
+  const authoritativeEmail = (serverEmail && serverEmail.includes('@') ? serverEmail : '') || parsed.jwtEmail || '';
+  const trustedCredEmail = authoritativeEmail || parsed.email;
+
+  // 若服务端真实邮箱与系统凭据里滞后的 id_token_email 冲突，按服务端权威身份归档并警告
+  if (serverEmail && parsed.email && serverEmail !== parsed.email) {
+    console.warn(`[agy-accounts] Identity mismatch: credential email=${parsed.email}, server email=${serverEmail}; trusting server email`);
+  }
+
+  // 防串号匹配优先级：
+  // 1) 权威邮箱（服务端 GetUserStatus 或 id_token JWT）精确命中
+  // 2) refreshTokenHash 精确命中（同一 refresh_token 绝不跨账号槽位覆写）
+  // 3) 仅当无其他账号占用同一 refreshTokenHash 时，才允许按 parsed.email / storageEmail / emailHint 定位
+  const tokenHash = parsed.refreshTokenHash || '';
+  const hashOwner = tokenHash
+    ? vault.accounts.find((a) => a.refreshTokenHash && a.refreshTokenHash === tokenHash)
+    : null;
+
+  let id = '';
+  let email = '';
+  let existing = null;
+
+  if (authoritativeEmail) {
+    id = authoritativeEmail;
+    email = authoritativeEmail;
+    existing = vault.accounts.find((a) => a.id === id || normalizeEmail(a.email) === email) || null;
+  } else if (hashOwner) {
+    // 缺少服务端/JWT 权威邮箱时，若 refresh_token 已属于某个已知槽位，严禁被滞后的 storageEmail 改写到其他槽位
+    existing = hashOwner;
+    id = hashOwner.id;
+    email = hashOwner.email || parsed.email || '';
+  } else {
+    const derived = deriveAccountId(parsed, storageEmail, emailHint, '');
+    id = derived.id;
+    email = derived.email;
+    existing = vault.accounts.find((a) => a.id === id)
+      || (email ? vault.accounts.find((a) => normalizeEmail(a.email) === email) : null)
+      || (parsed.writerId ? vault.accounts.find((a) => a.writerId && a.writerId === parsed.writerId) : null);
+
+    // 若既无服务端邮箱也无凭据内嵌邮箱，且将要覆写的目标槽位已有不同的 refreshTokenHash，则拒绝盲写防串号
+    if (existing && !trustedCredEmail && tokenHash && existing.refreshTokenHash && existing.refreshTokenHash !== tokenHash) {
+      console.warn(`[agy-accounts] Refusing to overwrite ${existing.id} with unverified token (hash mismatch)`);
+      return { vault, captured: null, skippedReason: 'unverified_token_hash_mismatch' };
+    }
+  }
+
+  // 若存在另一槽位持有相同 refreshTokenHash，但当前已由权威身份确认归属于 existing，则标记另一槽位为串号冲突
+  if (hashOwner && existing && hashOwner.id !== existing.id) {
+    hashOwner.identityConflict = email || existing.id;
+  }
+
   const now = Date.now();
   const userScope = readUserScope();
   const isGcpTos = storage[ONBOARDING_KEYS.GCP_TOS] === 'true';
   const loginStrategy = String(storage[ONBOARDING_KEYS.STRATEGY] || '');
   const encryptedCredB64 = encryptSecret(parsed.raw);
-
-  let existing = vault.accounts.find((a) => a.id === id);
-  if (!existing && email) {
-    existing = vault.accounts.find((a) => normalizeEmail(a.email) === email);
-  }
-  if (!existing && parsed.writerId) {
-    existing = vault.accounts.find((a) => a.writerId && a.writerId === parsed.writerId);
-  }
+  const scopeOwner = userScope
+    ? vault.accounts.find((a) => a.userScope && a.userScope === userScope && (!existing || a.id !== existing.id) && !a.identityConflict)
+    : null;
+  const safeUserScope = (userScope && trustedCredEmail && !scopeOwner) ? userScope : '';
 
   if (existing) {
     existing.id = id;
@@ -796,9 +907,11 @@ async function captureCurrentAccount(opts) {
     existing.writerId = parsed.writerId || existing.writerId || '';
     existing.userTier = parsed.userTier || existing.userTier || '';
     existing.hasRefreshToken = parsed.hasRefreshToken;
+    if (tokenHash) existing.refreshTokenHash = tokenHash;
     existing.isGcpTos = isGcpTos;
     if (loginStrategy) existing.loginStrategy = loginStrategy;
-    if (userScope) existing.userScope = userScope;
+    if (safeUserScope) existing.userScope = safeUserScope;
+    if (authoritativeEmail) delete existing.identityConflict;
     existing.encryptedCredB64 = encryptedCredB64;
     existing.tokenUpdatedAt = now;
     existing.lastUsedAt = now;
@@ -811,9 +924,10 @@ async function captureCurrentAccount(opts) {
       writerId: parsed.writerId,
       userTier: parsed.userTier,
       hasRefreshToken: parsed.hasRefreshToken,
+      refreshTokenHash: tokenHash,
       isGcpTos,
       loginStrategy,
-      userScope,
+      userScope: safeUserScope,
       encryptedCredB64,
       addedAt: now,
       lastUsedAt: now,
@@ -880,9 +994,11 @@ async function applySwapAndRestart(beforeStartFn, opts = {}) {
     const csrf = host.getCsrfToken();
     let modelsReady = false;
     let retried = false;
+    let serverEmail = '';
 
     try {
       const check1 = await waitForLanguageServerModelsReady(activePort, csrf, { startedAtMs });
+      serverEmail = check1.serverEmail || '';
       if (check1.ready) {
         modelsReady = true;
       } else if (!check1.stopRetry) {
@@ -896,6 +1012,7 @@ async function applySwapAndRestart(beforeStartFn, opts = {}) {
         });
         const check2 = await waitForLanguageServerModelsReady(activePort, csrf, { startedAtMs });
         modelsReady = check2.ready;
+        if (check2.serverEmail) serverEmail = check2.serverEmail;
       }
     } catch (err) {
       console.warn('[agy-accounts] waitForLanguageServerModelsReady error:', err && err.message ? err.message : String(err));
@@ -906,7 +1023,7 @@ async function applySwapAndRestart(beforeStartFn, opts = {}) {
         console.warn('[agy-accounts] reloadWindows failed:', err && err.message ? err.message : String(err));
       }
     }
-    return { method: 'hot-restart', modelsReady, retried };
+    return { method: 'hot-restart', modelsReady, retried, serverEmail };
   }
   // 兜底：若未来 Antigravity main.js 结构变化未挂接热重启桥，则改走整应用重启
   await beforeStartFn();
@@ -946,15 +1063,18 @@ async function switchAccount(targetId) {
     return { ok: false, error: `解密目标账号失败：${err.message}` };
   }
 
+  // 切号前先在 LS 仍在运行时探测一次服务端真实邮箱，避免 LS 停机后依赖滞后的 app_storage.json
+  const preSwitchServerEmail = await queryLiveServerEmail(1800);
+
   _busy = true;
   stopPostLoginWatcher();
   broadcastChanged();
 
   try {
     const result = await applySwapAndRestart(async () => {
-      // 1. LS 已完全退出：再抓一次当前系统凭据，保存最后一次可能刷新的 token
+      // 1. LS 已完全退出：结合停机前获取的服务端邮箱快照当前系统凭据，严禁跨槽位污染
       try {
-        await captureCurrentAccount();
+        await captureCurrentAccount({ lsStopped: true, serverEmail: preSwitchServerEmail });
       } catch (err) {
         console.warn('[agy-accounts] pre-switch capture skipped:', err.message);
       }
@@ -968,8 +1088,11 @@ async function switchAccount(targetId) {
       // 2. 写入目标账号的 OS 凭据（gemini:antigravity）
       await writeOsCredential(targetRawJson);
 
-      // 3. 同步 per-user 插件作用域
-      writeOrClearUserScope(target.userScope || '');
+      // 3. 同步 per-user 插件作用域（若存在与其他正常槽位碰撞的 userScope 则清空让客户端重建）
+      const dupScope = target.userScope
+        ? vault.accounts.some((a) => a.id !== target.id && a.userScope && a.userScope === target.userScope && !a.identityConflict)
+        : false;
+      writeOrClearUserScope(dupScope ? '' : (target.userScope || ''));
 
       // 4. 同步 onboarding 账号记录，避免每次切换重复弹出用户协议页
       await updateAppStorageItems({
@@ -984,8 +1107,36 @@ async function switchAccount(targetId) {
       saveVault(vault);
     }, { waitForModels: true });
 
+    // 6. 切换后服务端身份核验：若 Google 实际登录的邮箱与目标槽位不符，立刻拦截标注串号并校正活跃状态
+    const expectedEmail = normalizeEmail(targetMeta.email || (targetMeta.id.includes('@') ? targetMeta.id : ''));
+    const actualEmail = normalizeEmail(result.serverEmail || '');
+    if (expectedEmail && actualEmail && actualEmail !== expectedEmail) {
+      const fixVault = loadVault();
+      const dirty = fixVault.accounts.find((a) => a.id === id);
+      if (dirty) dirty.identityConflict = actualEmail;
+      const realOwner = fixVault.accounts.find((a) => a.id === actualEmail || normalizeEmail(a.email) === actualEmail);
+      fixVault.activeAccountId = realOwner ? realOwner.id : actualEmail;
+      saveVault(fixVault);
+      await updateAppStorageItems({ [ONBOARDING_KEYS.EMAIL]: actualEmail }).catch(() => {});
+      broadcastChanged(fixVault);
+      return {
+        ...buildPublicState(fixVault),
+        ok: false,
+        identityMismatch: true,
+        actualEmail,
+        error: `该槽位凭据实际对应 ${actualEmail}（已串号），请移除此条目后点击「+ 添加 / 登录新账号」重新登录`,
+      };
+    }
+
     const finalVault = loadVault();
-    return { ...buildPublicState(finalVault), switchedTo: id, method: result.method, modelsReady: result.modelsReady };
+    if (actualEmail && actualEmail === expectedEmail) {
+      const okTarget = finalVault.accounts.find((a) => a.id === id);
+      if (okTarget && okTarget.identityConflict) {
+        delete okTarget.identityConflict;
+        saveVault(finalVault);
+      }
+    }
+    return { ...buildPublicState(finalVault), switchedTo: id, method: result.method, modelsReady: result.modelsReady, serverEmail: actualEmail };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
   } finally {
@@ -1002,6 +1153,9 @@ async function addNewAccount() {
     return { ok: false, error: '当前系统不支持多账号安全保存' };
   }
 
+  // 退出登录前先读取正在运行的 LS 服务端真实邮箱，避免停机后串槽
+  const preLogoutServerEmail = await queryLiveServerEmail(1800);
+
   _busy = true;
   broadcastChanged();
 
@@ -1009,7 +1163,7 @@ async function addNewAccount() {
     let savedBeforeLogout = null;
     const result = await applySwapAndRestart(async () => {
       // 1. 先完整保存当前活跃账号到保险箱，绝不丢号
-      const cap = await captureCurrentAccount();
+      const cap = await captureCurrentAccount({ lsStopped: true, serverEmail: preLogoutServerEmail });
       savedBeforeLogout = cap.captured ? cap.captured.id : null;
 
       // 2. 清空系统活跃凭据与作用域，引导 Antigravity 进入原生 Google 登录页
@@ -1149,6 +1303,9 @@ module.exports = {
   renameAccount,
   removeAccount,
   extractModelCountFromUserStatus,
+  extractEmailFromUserStatus,
+  decodeJwtEmail,
+  computeTokenHash,
   isAuthInteractiveBlock,
   waitForLsStartupRefreshLog,
   waitForLanguageServerModelsReady,

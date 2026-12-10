@@ -73,6 +73,10 @@ def notes(version: str) -> str:
 
 ### 本版亮点
 
+- **修复：彻底杜绝多账号切换时的串号覆写与 `userScope` 碰撞**：
+  - **四层防串号护盾**（`assets/agy-accounts-main.js` + `install.py`）：凭据解析新增 `id_token` JWT 邮箱解码与 `refresh_token` SHA-256 摘要（不落盘明文）；采集凭据时以正在运行的 `language_server` `GetUserStatus` 服务端真实邮箱为最高权威，禁止在 `id_token_email` 缺失时用滞后的 `app_storage.json` 跨槽位覆写其他账号
+  - **切号后服务端身份核验**：切换账号后自动比对 `GetUserStatus` 实际登录邮箱与目标槽位，若检测到历史串号立即标红「已串号·请重登」并校正活跃状态，不再循环污染
+  - **`userScope` 碰撞自动隔离**：禁止把已被其他账号占用的 `userScope` 写入新槽位，切换时若检测到重复 `userScope` 自动清空交由客户端重建独立作用域
 - **紧急修复：适配 Antigravity `v2.39.0`（彻底修复升级后 `ReferenceError: destroyTray is not defined` 启动崩溃）**：
   - 修复 `vendor/patches_main.py` 在 `v2.39.0` `dist/tray.js` 中跨函数误吞 `destroyTray` / `insertTrayMenuItem` / `updateTrayAgentCount` 的正则缺陷，改为优先精准替换 `formatRunningAgentsLabel()`，兜底正则严格限定在单语句块内
   - 在 `install.py` 打包阶段新增**导出函数完整性门禁**（`_verify_exported_funcs`）：对比打补丁前后的 `exports.X = X;` 声明，任意补丁误删导出函数均当场中止打包，杜绝损坏 `app.asar` 落盘

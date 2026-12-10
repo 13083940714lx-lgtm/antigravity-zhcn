@@ -455,6 +455,7 @@ def patch_main_accounts_host(dist_dir: Path) -> None:
         f"{indent}    supportsDeferredReload: {defer_flag_js},\n"
         f"{indent}    getStorageManager: () => storageManager,\n"
         f"{indent}    getCsrfToken: () => csrf,\n"
+        f"{indent}    getPort: () => (handle && handle.port) || 0,\n"
         f"{indent}    reloadWindows: (port, goHome) => {{\n"
         f"{indent}        if (typeof __agyReloadWindowsFn === 'function' && port > 0) {{\n"
         f"{indent}            __agyReloadWindowsFn(port, Boolean(goHome));\n"
